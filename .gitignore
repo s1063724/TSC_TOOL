@@ -44,3 +44,13 @@ desktop.ini
 
 # ===== Customer / project data (may contain sensitive info) =====
 project/
+
+# ===== Runtime data (uploaded / fetched by the tool) =====
+projects/
+routemaps/
+settings/
+travel_time/
+
+# ===== Local backups / mockups =====
+*_bk*.py
+UI mockups*.zip
