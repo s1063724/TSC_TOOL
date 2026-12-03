@@ -1,5 +1,19 @@
 # TSC TOOL Changelog
 
+## v2.6.261203
+* **Added:** Acceptance Page - New `/acceptance` (驗收清單) for tsc / acsbridge releases. Each run records version / site / tester / note with created / closed time; items are snapshotted from an editable template (S020 events with Chinese names, A/S/R commands, acsbridge `config.py` manual checks) and ticked 通過 / 失敗 / N/A. Shows 上次 comparison and 退化 (regressions), filters (未驗 / 失敗 / Log 0 筆 / 已通過但沒貼 log), CSV export, and 完成驗收 / 重新開啟 locking.
+* **Added:** Acceptance Page - Log evidence: per-item 驗收 log pasted line by line (formatted Python-dict view, × per line) beside the item's Spec (message format with timestamps stripped, `acceptance_samples.json`); counts lines carrying the item's log key.
+* **Added:** Acceptance Page - Log 比對 from a registered server over SSH (`~/acsbridge_K11/log/<component>.log*` for a date range, read in place), from uploaded files (`.gz` allowed), or from shared LOGS. Fills each item's Log 筆數 and auto-pastes evidence from one transfer command (CMD_ID / TRANSID / CommandID); auto-pasted evidence is refreshed by the next comparison, a tester's own paste is never overwritten.
+* **Added:** Acceptance Page - Config 檔: SSH snapshot of acsbridge `config.py` per run with search; each Config item gets its `config.py` lines (with line numbers, active `project_rack` block only) pasted as evidence. Servers can be added / tested from the page.
+* **Added:** Acceptance Page - Log keys: `S020:<CEID>`; CEID-0 events keyed by `CEID_DESC_EN` (`S020:0:TSCPauseInitiated`, shown as `S020:0`); A016 split by MES Result (`A016:OK` / `A016:PASS` / `A016:NG`).
+* **Added:** Server Logs - New `/server-logs`: register server IPs, SSH in and fetch UI_Mgmt / tsc / acsbridge_K11 / acsbridge_Status logs or `journalctl` by date into DB. SSH account comes from `config.ini`, never through the web page.
+* **Added:** Shared Logs - New `/logs`: upload all logs once per browser session (kept 2 weeks); other pages pick the files they need.
+* **Added:** Projects / Routemaps - New `/projects` (per-site project snapshots with rollback to `project/`, auto-backup before rollback) and `/routemaps` (SSH into AMRs from `*_vehicles.csv` and store `~/car_info/json/routemap.json`).
+* **Added:** BUF Check - New `/buf-check` (內外 BUF 檢查): replays `print_actions` from `action_logger.log*` to find inner-slot ACQUIRE / DEPOSIT blocked by the outer slot.
+* **Added:** Parsers - acsbridge bridge / action_logger / eRack API / fleet / MQTT / settings / system / travel-time log parsers, plus `dispatch_ingest.py` (optional 5-min systemd timer in `install.sh`).
+* **Changed:** schema.sql - New `acceptance_items` / `acceptance_runs` / `acceptance_results` / `acceptance_configs` tables.
+* **Changed:** Header / Home - Nav link and overview card for 驗收清單 and the new pages.
+
 ## v2.5.260923
 * **Added:** Home Page - New `/home` overview page: dark navy header, hero with version badge + server URL, 3-card grid (01 派令產生 / 02 檢查重複設定 / 03 異常統計) showing input/output samples and action buttons, 系統狀態 table (Flask service status via `/api/health`, MariaDB status, `exclude_devices` chips, last settings update), and 更新紀錄 rendered from CHANGELOG.md (kind badges Added/Fixed/Changed/Updated).
 * **Added:** app.py - `parse_changelog()` reads `CHANGELOG.md` and returns the top N version entries (default 4) with markdown backticks and `**bold**` converted to inline `<code>` / `<b>` tags. `read_exclude_devices()` fetches the current shared exclude list from DB for the overview page.
