@@ -202,6 +202,28 @@ document.querySelectorAll('.card h2, h2').forEach(function (h) {
     el.className = 'health ' + (j.ok ? 'ok' : 'bad'); el.lastChild.nodeValue = j.ok ? ' db ok' : ' db error';
   }).catch(function () { el.className = 'health bad'; el.lastChild.nodeValue = ' api 無回應'; });
 })();
+// Playback link — point at the same host on port 6111 so it works whether
+// the user reached us via localhost, LAN IP, or hostname.
+(function () {
+  var pb = document.getElementById('playbackLink'); if (!pb) return;
+  pb.href = window.location.protocol + '//' + window.location.hostname + ':6111/';
+})();
+// Shared LOGS badge — fetch session summary and update the header count.
+// Pages that upload/clear logs fire `window.dispatchEvent(new CustomEvent('tsc-logs-changed'))`
+// so the badge stays live without a page reload.
+(function () {
+  var badge = document.getElementById('hdrLogsBadge');
+  if (!badge) return;
+  function refresh() {
+    fetch('/api/session').then(r => r.json()).then(d => {
+      var n = d.total_files || 0;
+      badge.textContent = n;
+      badge.style.display = n > 0 ? 'inline-block' : 'none';
+    }).catch(function () {});
+  }
+  refresh();
+  window.addEventListener('tsc-logs-changed', refresh);
+})();
 </script>
 </body>
 </html>

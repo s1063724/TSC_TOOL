@@ -114,6 +114,38 @@
 </div>
 
 <div class="card">
+  <div style="display:flex;justify-content:space-between;align-items:baseline;gap:12px;flex-wrap:wrap">
+    <h2 style="margin:0">匯入 Spec (選填)</h2>
+    <button type="button" class="btn-secondary" id="imp_toggleBtn" style="padding:4px 12px;font-size:10.5pt">展開/收起</button>
+  </div>
+  <div id="imp_body" style="display:none;margin-top:12px">
+    <p style="margin:4px 0 12px;color:var(--text-dim);font-size:11pt">
+      沒有 spec 就上傳一個。CSV 格式:<b>一 row 一個 byte-range field</b>。同 <code>msg_id</code> 的 row 會自動合併成一個 message,description/direction/structure 只需要第一次出現時填寫。
+      版本重複會自動覆蓋(replace)。
+      <a href="/api/specs/csv-template" style="margin-left:8px">↓ 下載範例 CSV</a>
+    </p>
+    <div style="display:grid;grid-template-columns:140px 1fr;gap:10px 16px;max-width:900px;align-items:center">
+      <label>Version *</label>
+      <input type="text" id="imp_version" placeholder="如 5.0 (可留空從 CSV 讀)" style="padding:6px 10px;font:11.5pt var(--font-mono)">
+      <label>Label (選填)</label>
+      <input type="text" id="imp_label" placeholder="人類看的名字,如「TSC 5.0 生產版」" style="padding:6px 10px;font:11.5pt var(--font-mono)">
+      <label>Source (選填)</label>
+      <input type="text" id="imp_source" placeholder="來源備註,預設用檔名" style="padding:6px 10px;font:11.5pt var(--font-mono)">
+      <label>CSV 檔 *</label>
+      <input type="file" id="imp_file" accept=".csv,text/csv">
+      <label>設為預設</label>
+      <label style="justify-self:start;font-size:11pt"><input type="checkbox" id="imp_default"> 匯入後自動選為 default(其他版本會被清除 default 旗標)</label>
+    </div>
+    <div class="row" style="margin-top:14px">
+      <button type="button" id="imp_uploadBtn">匯入</button>
+      <span id="imp_status" style="margin-left:14px;color:var(--text-dim);font:11pt var(--font-mono)"></span>
+    </div>
+    <div class="progress" id="imp_progressWrap" style="display:none;margin-top:8px"><div class="bar" id="imp_progressBar"></div></div>
+    <div id="imp_warnings" style="margin-top:10px;font:10.5pt var(--font-mono);color:var(--warning)"></div>
+  </div>
+</div>
+
+<div class="card">
   <h2>Step 1. 上傳車端 log</h2>
   <div id="dropZone" class="upload-zone">
     <strong>拖曳 log 檔到這裡</strong>,或
@@ -592,5 +624,80 @@ function extractTagValues(data) {
   while ((m = re.exec(data)) !== null) out.push(m[1]);
   return out;
 }
+</script>
+
+<script>
+// ---------- Spec CSV import ----------
+(function () {
+  var $ = function (id) { return document.getElementById(id); };
+  var body = $('imp_body');
+  var toggleBtn = $('imp_toggleBtn');
+  toggleBtn.addEventListener('click', () => {
+    body.style.display = body.style.display === 'none' ? 'block' : 'none';
+  });
+
+  // Auto-expand when there are no specs yet — user needs this to get started
+  setTimeout(() => {
+    try {
+      var info = document.getElementById('specInfo');
+      if (info && info.textContent && info.textContent.indexOf('尚未有 spec') >= 0) {
+        body.style.display = 'block';
+      }
+    } catch (e) {}
+  }, 500);
+
+  $('imp_uploadBtn').addEventListener('click', () => {
+    var file = $('imp_file').files[0];
+    if (!file) { alert('請選 CSV 檔'); return; }
+    var fd = new FormData();
+    fd.append('file', file, file.name);
+    var v = $('imp_version').value.trim();
+    var lbl = $('imp_label').value.trim();
+    var src = $('imp_source').value.trim();
+    if (v) fd.append('version', v);
+    if (lbl) fd.append('label', lbl);
+    if (src) fd.append('source', src);
+    if ($('imp_default').checked) fd.append('is_default', '1');
+
+    var wrap = $('imp_progressWrap'), bar = $('imp_progressBar');
+    wrap.style.display = 'block'; bar.style.width = '20%';
+    $('imp_uploadBtn').disabled = true;
+    $('imp_status').textContent = '解析中…';
+    $('imp_warnings').textContent = '';
+
+    var xhr = new XMLHttpRequest();
+    xhr.open('POST', '/api/specs/import-csv');
+    xhr.upload.onprogress = e => {
+      if (e.lengthComputable) bar.style.width = (20 + 60 * e.loaded / e.total).toFixed(1) + '%';
+    };
+    xhr.onload = () => {
+      bar.style.width = '100%';
+      setTimeout(() => { wrap.style.display = 'none'; bar.style.width = '0'; }, 400);
+      $('imp_uploadBtn').disabled = false;
+      try {
+        var d = JSON.parse(xhr.responseText);
+        if (xhr.status !== 200 || !d.ok) {
+          $('imp_status').textContent = '失敗';
+          alert('匯入失敗: ' + (d.error || ('HTTP ' + xhr.status)));
+          return;
+        }
+        $('imp_status').textContent = '✔ ' + (d.mode === 'replaced' ? '覆蓋' : '新增') +
+          ' spec #' + d.spec_id + ' · version=' + d.version + ' · ' + d.messages + ' 個 msg';
+        if (d.warnings && d.warnings.length) {
+          $('imp_warnings').innerHTML = '⚠ ' + d.warnings.length + ' 個 warning:<br>' + d.warnings.slice(0, 20).map(w => '&nbsp;&nbsp;• ' + w).join('<br>');
+        }
+        // Reload spec list in the dropdown
+        if (typeof loadSpecs === 'function') loadSpecs();
+        $('imp_file').value = '';
+      } catch (e) { alert('回應解析失敗: ' + e.message); $('imp_status').textContent = '失敗'; }
+    };
+    xhr.onerror = () => {
+      wrap.style.display = 'none';
+      $('imp_uploadBtn').disabled = false;
+      $('imp_status').textContent = '上傳失敗';
+    };
+    xhr.send(fd);
+  });
+})();
 </script>
 {% endblock %}

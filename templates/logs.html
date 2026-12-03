@@ -1,0 +1,339 @@
+{% extends '_base.html' %}
+{% block title %}TSC TOOL — Shared Logs{% endblock %}
+
+{% block extra_styles %}
+<style>
+  .upload-zone { border: 1px dashed var(--border-input); padding: 40px 20px; text-align: center;
+                 color: var(--text-dim); transition: border-color .15s, background .15s; }
+  .upload-zone.drag { border-color: var(--accent); background: var(--bg-chip); color: var(--text); }
+  .upload-zone strong { color: var(--text); font-family: var(--font-heading); font-weight: 600;
+                        font-size: 15pt; letter-spacing: 0.02em; display: block; margin-bottom: 8px; }
+  .upload-zone .hint { font-size: 11pt; margin-top: 10px; }
+  .upload-zone input[type=file] { margin-top: 10px; }
+
+  .session-meta { display: flex; gap: 30px; margin: 12px 0 20px; flex-wrap: wrap; font-family: var(--font-mono); font-size: 11pt; color: var(--text-dim); }
+  .session-meta b { color: var(--text); font-weight: 600; }
+  .session-meta .sid { font-family: var(--font-mono); font-size: 10.5pt; }
+
+  .progress { height: 4px; background: var(--border); margin: 12px 0 4px; overflow: hidden; }
+  .progress .bar { height: 100%; background: var(--accent); width: 0; transition: width .15s; }
+
+  .feature-block { border: 1px solid var(--border); margin: 16px 0; }
+  .feature-head { display: flex; justify-content: space-between; align-items: baseline;
+                  padding: 12px 18px; background: var(--bg-chip); border-bottom: 1px solid var(--border); }
+  .feature-head h3 { margin: 0; font-size: 14pt; font-family: var(--font-heading); font-weight: 600; }
+  .feature-head .n { font: 500 11pt var(--font-mono); color: var(--text-dim); }
+  .feature-head.empty { opacity: 0.55; }
+  .file-row { display: grid; grid-template-columns: 1fr 120px 100px 80px;
+              gap: 20px; padding: 8px 18px; border-bottom: 1px solid var(--border);
+              align-items: center; font: 11pt var(--font-mono); }
+  .file-row:last-child { border-bottom: 0; }
+  .file-row .name { color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .file-row .kind { color: var(--text-dim); font-size: 10pt; letter-spacing: 0.06em; text-transform: uppercase; }
+  .file-row .sz { color: var(--text-dim); text-align: right; }
+  .file-row .del { text-align: right; }
+  .file-row .del button { padding: 3px 10px; font-size: 10pt; }
+  .empty-msg { padding: 14px 18px; color: var(--text-dim); font-size: 10.5pt; font-style: italic; }
+
+  .action-row { display: flex; justify-content: space-between; align-items: center; margin: 16px 0 4px; }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="page-hero">
+  <div class="breadcrumb"><span class="no">04</span>SHARED LOGS</div>
+  <div class="hero-row">
+    <h1>Shared Logs</h1>
+    <span class="page-slug">/logs</span>
+  </div>
+  <p class="hero-desc">
+    一次把所有 log 丟進來,其他頁面(派令流量、後續 Erack/系統/設定/車隊/MQTT 分析)自動抓需要的檔案不用重上傳。Server session cookie 保留 2 週,可隨時清空。
+  </p>
+</div>
+
+<div class="card">
+  <h2>Step 1. 拖入 log</h2>
+  <p style="margin:4px 0 12px;color:var(--text-dim);font-size:11pt">
+    分「現場」和「本地」兩個 origin 各自上傳,方便區分是哪台機器的 log。分析頁面預設兩邊合併看,若需要也可加 <code>?origin=site</code> 或 <code>?origin=local</code> 只看一邊。
+  </p>
+  <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-bottom:12px">
+    <div class="upload-zone" data-origin="site" id="dropZone-site">
+      <strong style="color:var(--accent-ink)">🏭 現場 (site)</strong>
+      <div style="font-size:11pt;color:var(--text-dim);margin:6px 0 10px">從 production server 抓來的 log</div>
+      <input type="file" id="fileInput-site" multiple>
+      <div id="originMeta-site" style="margin-top:12px;font:11pt var(--font-mono);color:var(--text-dim)">0 檔 · 0 B</div>
+      <button type="button" class="btn-secondary" id="clearOriginBtn-site" style="margin-top:8px;padding:4px 12px;font-size:10.5pt" disabled>清空現場</button>
+    </div>
+    <div class="upload-zone" data-origin="local" id="dropZone-local">
+      <strong style="color:var(--ok)">💻 本地 (local)</strong>
+      <div style="font-size:11pt;color:var(--text-dim);margin:6px 0 10px">自己電腦或測試環境的 log</div>
+      <input type="file" id="fileInput-local" multiple>
+      <div id="originMeta-local" style="margin-top:12px;font:11pt var(--font-mono);color:var(--text-dim)">0 檔 · 0 B</div>
+      <button type="button" class="btn-secondary" id="clearOriginBtn-local" style="margin-top:8px;padding:4px 12px;font-size:10.5pt" disabled>清空本地</button>
+    </div>
+  </div>
+  <div class="hint" style="color:var(--text-dim);font-size:10.5pt;padding:10px 14px;background:var(--bg-chip);border:1px solid var(--border)">
+    支援檔名: <code>acsbridge.log*</code> · <code>tsc.log*</code> · <code>Gyro_tsc.log*</code> · <code>action_logger.log*</code> · <code>mythread.log*</code> · <code>erack_api_logger.log*</code> · <code>error.log*</code> · <code>db-error*.log*</code> · <code>backup_cron.log*</code> · <code>put_log_to_sftp.log*</code> · <code>*Settings.txt</code> · <code>A010.log*</code> · <code>vibration.log*</code> · <code>state-YYYY-MM-DD.jsonl</code> · <code>ASEK-*.jsonl</code> · <code>flood.log*</code> · <code>disconnect.log*</code> · <code>output3000.log*</code>
+    <div style="margin-top:6px">整個 <code>log/</code> 目錄 (可能 2GB+) 沒問題 — 系統自動分批 150MB/批。單一檔 &gt; 300MB 會被 server 擋下。</div>
+  </div>
+  <div class="progress" id="progressWrap" style="display:none;margin-top:10px"><div class="bar" id="progressBar"></div></div>
+  <div id="quotaBanner" style="display:none;padding:14px 18px;border:1px solid var(--warn);background:#f8e6e2;color:var(--warn);margin:10px 0;font-size:11.5pt">
+    <b>容量提醒:</b> <span id="quotaBannerMsg"></span>
+    <button type="button" class="btn-secondary" id="quotaCleanBtn" style="margin-left:12px;padding:4px 12px;font-size:10.5pt">立即清空 session</button>
+  </div>
+  <div class="session-meta" id="sessionMeta"></div>
+  <div class="action-row">
+    <span class="hint" style="color:var(--text-dim);font-size:10.5pt">
+      沒被辨識的檔案會放進「Unknown」區。單檔 remove、或按下面「清空全部」把兩個 origin 一起清乾淨。
+    </span>
+    <button type="button" class="btn-secondary" id="clearBtn" disabled>清空全部</button>
+  </div>
+</div>
+
+<div id="features"></div>
+
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function () {
+  var $ = function (id) { return document.getElementById(id); };
+  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+  function fmtBytes(n) {
+    if (n < 1024) return n + ' B';
+    if (n < 1024*1024) return (n/1024).toFixed(1) + ' KB';
+    if (n < 1024*1024*1024) return (n/1048576).toFixed(1) + ' MB';
+    return (n/1073741824).toFixed(2) + ' GB';
+  }
+
+  var featureMeta = [
+    {key: 'dispatch', label: '派令流量 (B)', target: '/stats#flow', hint: '需要 acsbridge / tsc / Gyro_tsc'},
+    {key: 'erack',    label: 'Erack API (D)', target: null, hint: '需要 erack_api_logger.log*'},
+    {key: 'system',   label: '系統 / 錯誤 (E)', target: null, hint: 'error / db-error / backup_cron / sftp'},
+    {key: 'settings', label: '設定快照 (F)', target: null, hint: '*Settings.txt'},
+    {key: 'fleet',    label: '車隊健康 (A)', target: null, hint: 'A010 / vibration / state / ASEK-*.jsonl'},
+    {key: 'mqtt',     label: 'MQTT 連線 (C)', target: null, hint: 'flood / disconnect'},
+    {key: 'ui_stats', label: 'TSC UI log (現有 2 tab 用)', target: '/stats', hint: 'output*.log*'},
+    {key: 'unknown',  label: 'Unknown (檔名不符)', target: null, hint: '若你覺得應該支援,回報檔名'},
+  ];
+
+  // Wire per-origin drop zone + file input + clear button
+  ['site', 'local'].forEach(origin => {
+    var dz = $('dropZone-' + origin);
+    var fi = $('fileInput-' + origin);
+    fi.addEventListener('change', e => { upload(e.target.files, origin); fi.value = ''; });
+    dz.addEventListener('dragover', e => { e.preventDefault(); dz.classList.add('drag'); });
+    dz.addEventListener('dragleave', () => dz.classList.remove('drag'));
+    dz.addEventListener('drop', e => {
+      e.preventDefault();
+      dz.classList.remove('drag');
+      upload(e.dataTransfer.files, origin);
+    });
+    $('clearOriginBtn-' + origin).addEventListener('click', () => {
+      if (!confirm('確定清空「' + (origin === 'site' ? '現場' : '本地') + '」的所有 log?')) return;
+      fetch('/api/logs/clear?origin=' + origin, { method: 'POST' })
+        .then(() => { window.__quotaWarnedThisPage = false; refresh(); });
+    });
+  });
+  $('clearBtn').addEventListener('click', () => {
+    if (!confirm('確定清空整個 session (現場 + 本地) 的 log?')) return;
+    fetch('/api/logs/clear', { method: 'POST' })
+      .then(() => { window.__quotaWarnedThisPage = false; refresh(); });
+  });
+  $('quotaCleanBtn').addEventListener('click', () => {
+    if (!confirm('確定清空整個 session 的 log?')) return;
+    fetch('/api/logs/clear', { method: 'POST' })
+      .then(() => { window.__quotaWarnedThisPage = false; refresh(); });
+  });
+
+  // Chunked upload — group files into batches under CHUNK_BYTES and POST
+  // sequentially. Server MAX_CONTENT_LENGTH is 300 MB per request; we aim
+  // for 150 MB per batch to leave room for multipart overhead.
+  var CHUNK_BYTES = 150 * 1024 * 1024;
+
+  function planBatches(files) {
+    var batches = [], cur = [], curSize = 0;
+    for (var i = 0; i < files.length; i++) {
+      var f = files[i];
+      if (f.size > CHUNK_BYTES) {
+        if (cur.length) { batches.push(cur); cur = []; curSize = 0; }
+        batches.push([f]);  // send oversize file alone; may still 413
+        continue;
+      }
+      if (curSize + f.size > CHUNK_BYTES && cur.length) {
+        batches.push(cur); cur = []; curSize = 0;
+      }
+      cur.push(f); curSize += f.size;
+    }
+    if (cur.length) batches.push(cur);
+    return batches;
+  }
+
+  function uploadBatch(batch, i, total, doneBytes, totalBytes, wrap, bar, label, origin) {
+    return new Promise((resolve, reject) => {
+      var fd = new FormData();
+      for (var k = 0; k < batch.length; k++) fd.append('files', batch[k], batch[k].name);
+      var xhr = new XMLHttpRequest();
+      xhr.open('POST', '/api/logs/upload?origin=' + encodeURIComponent(origin || 'site'));
+      xhr.upload.onprogress = e => {
+        if (e.lengthComputable) {
+          var pct = ((doneBytes + e.loaded) / totalBytes) * 100;
+          bar.style.width = pct.toFixed(1) + '%';
+          label.textContent = '批 ' + (i + 1) + '/' + total +
+            ' · ' + fmtBytes(doneBytes + e.loaded) + ' / ' + fmtBytes(totalBytes);
+        }
+      };
+      xhr.onload = () => {
+        if (xhr.status === 200) {
+          try { resolve(JSON.parse(xhr.responseText)); }
+          catch (e) { reject(new Error('bad JSON: ' + e.message)); }
+        } else if (xhr.status === 413) {
+          var body = null;
+          try { body = JSON.parse(xhr.responseText); } catch (e) {}
+          if (body && body.code === 'session_full') {
+            reject(new Error(body.error));   // includes GB usage detail
+          } else {
+            reject(new Error('批 ' + (i + 1) + ' 超過 server 上限 (單檔可能 > 300 MB / 單 request > 300 MB)'));
+          }
+        } else {
+          reject(new Error('HTTP ' + xhr.status));
+        }
+      };
+      xhr.onerror = () => reject(new Error('network error'));
+      xhr.send(fd);
+    });
+  }
+
+  async function upload(fileList, origin) {
+    origin = origin || 'site';
+    var files = Array.from(fileList || []);
+    if (!files.length) return;
+    var batches = planBatches(files);
+    var totalBytes = files.reduce((s, f) => s + f.size, 0);
+
+    var wrap = $('progressWrap'), bar = $('progressBar');
+    if (!$('progressLabel')) {
+      var lbl = document.createElement('div');
+      lbl.id = 'progressLabel';
+      lbl.style.cssText = 'font:11pt var(--font-mono);color:var(--text-dim);margin-top:6px';
+      wrap.parentNode.insertBefore(lbl, wrap.nextSibling);
+    }
+    var label = $('progressLabel');
+    wrap.style.display = 'block'; bar.style.width = '0';
+    var originLabel = origin === 'site' ? '🏭 現場' : '💻 本地';
+    label.textContent = '[' + originLabel + '] 準備 ' + files.length + ' 檔 · ' + batches.length + ' 批 · ' + fmtBytes(totalBytes);
+
+    var doneBytes = 0;
+    var lastData = null;
+    for (var i = 0; i < batches.length; i++) {
+      try {
+        lastData = await uploadBatch(batches[i], i, batches.length, doneBytes, totalBytes, wrap, bar, label, origin);
+        doneBytes += batches[i].reduce((s, f) => s + f.size, 0);
+        // Refresh view incrementally so user sees files coming in
+        render(lastData);
+        window.dispatchEvent(new CustomEvent('tsc-logs-changed'));
+      } catch (e) {
+        label.textContent = '失敗於批 ' + (i + 1) + '/' + batches.length + ': ' + e.message;
+        alert('上傳中斷 (批 ' + (i + 1) + '/' + batches.length + '): ' + e.message +
+              '\n已完成的檔案保留在 session 內。');
+        return;
+      }
+    }
+    label.textContent = '完成 · ' + files.length + ' 檔 · ' + fmtBytes(totalBytes);
+    setTimeout(() => { wrap.style.display = 'none'; bar.style.width = '0'; label.textContent = ''; }, 1500);
+  }
+
+  function refresh() {
+    fetch('/api/session').then(r => r.json()).then(d => {
+      render(d);
+      window.dispatchEvent(new CustomEvent('tsc-logs-changed'));
+    });
+  }
+
+  function render(d) {
+    var sid = d.session_id || '—';
+    var totalBytes = d.total_bytes || 0;
+    var totalFiles = d.total_files || 0;
+    var warnBytes = d.warn_bytes || (4 * 1024 * 1024 * 1024);
+    var hardBytes = d.hard_bytes || (5 * 1024 * 1024 * 1024);
+    var origins = d.origins || {};
+    $('sessionMeta').innerHTML =
+      '<div>session <span class="sid">' + esc(sid.slice(0, 12)) + '…</span></div>' +
+      '<div>已載入 <b>' + totalFiles + '</b> 檔' +
+        ' (現場 <b>' + ((origins.site && origins.site.files) || 0) + '</b>' +
+        ' · 本地 <b>' + ((origins.local && origins.local.files) || 0) + '</b>)</div>' +
+      '<div>總容量 <b' + (totalBytes >= warnBytes ? ' style="color:var(--warn)"' : '') + '>' + fmtBytes(totalBytes) + '</b> / ' + fmtBytes(hardBytes) + '</div>' +
+      '<div>保留 <b>' + (function () {
+        var s = d.ttl_secs || 0;
+        if (s >= 48 * 3600) return Math.round(s / 86400) + ' 天';
+        return Math.round(s / 3600) + ' hr';
+      })() + '</b> 後自動清</div>';
+    $('clearBtn').disabled = totalFiles === 0;
+
+    // Per-origin drop-zone meta
+    ['site', 'local'].forEach(o => {
+      var oc = origins[o] || {files: 0, bytes: 0};
+      var el = $('originMeta-' + o);
+      if (el) el.innerHTML = '<b>' + oc.files + '</b> 檔 · ' + fmtBytes(oc.bytes);
+      var btn = $('clearOriginBtn-' + o);
+      if (btn) btn.disabled = oc.files === 0;
+    });
+
+    // Quota banner + one-time alert per pageview
+    var banner = $('quotaBanner');
+    if (totalBytes >= warnBytes) {
+      var pct = ((totalBytes / hardBytes) * 100).toFixed(0);
+      var msg = '已用 ' + fmtBytes(totalBytes) + ' / ' + fmtBytes(hardBytes) + ' (' + pct + '%),' +
+        '快到 ' + fmtBytes(hardBytes) + ' 上限。建議刪除舊 log 釋放空間,超過上限會擋下一批上傳。';
+      $('quotaBannerMsg').textContent = msg;
+      banner.style.display = '';
+      if (!window.__quotaWarnedThisPage) {
+        window.__quotaWarnedThisPage = true;
+        alert('⚠ 容量提醒\n\n' + msg);
+      }
+    } else {
+      banner.style.display = 'none';
+    }
+
+    var host = $('features');
+    var feats = d.features || {};
+    host.innerHTML = featureMeta.map(m => {
+      var files = feats[m.key] || [];
+      var head =
+        '<div class="feature-head' + (files.length ? '' : ' empty') + '">' +
+          '<h3>' + esc(m.label) +
+            (m.target ? ' <a href="' + m.target + '" style="font-size:10pt;margin-left:8px">→ 開頁</a>' : '') +
+          '</h3>' +
+          '<span class="n">' + files.length + ' 檔' +
+          (files.length ? ' · ' + fmtBytes(files.reduce((s, f) => s + f.size, 0)) : ' · ' + esc(m.hint)) +
+          '</span>' +
+        '</div>';
+      var body = files.length ? files.map(f => {
+        var isLocal = f.origin === 'local';
+        var badge = '<span style="display:inline-block;margin-right:6px;padding:1px 7px;font:600 9pt var(--font-heading);letter-spacing:0.06em;text-transform:uppercase;color:var(--bg);background:' + (isLocal ? 'var(--ok)' : 'var(--accent-ink)') + '">' + (isLocal ? '本地' : '現場') + '</span>';
+        return '<div class="file-row">' +
+          '<div class="name">' + badge + esc(f.name) + '</div>' +
+          '<div class="kind">' + esc(f.kind) + '</div>' +
+          '<div class="sz">' + fmtBytes(f.size) + '</div>' +
+          '<div class="del"><button class="btn-secondary" data-name="' + esc(f.name) + '" data-origin="' + esc(f.origin || 'site') + '">remove</button></div>' +
+        '</div>';
+      }).join('')
+        : '<div class="empty-msg">尚無 · ' + esc(m.hint) + '</div>';
+      return '<div class="feature-block">' + head + body + '</div>';
+    }).join('');
+
+    host.querySelectorAll('button[data-name]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        var name = btn.dataset.name;
+        var origin = btn.dataset.origin || 'site';
+        fetch('/api/logs/' + encodeURIComponent(name) + '?origin=' + origin, { method: 'DELETE' })
+          .then(r => r.json())
+          .then(d2 => { render(d2); window.dispatchEvent(new CustomEvent('tsc-logs-changed')); });
+      });
+    });
+  }
+
+  refresh();
+})();
+</script>
+{% endblock %}

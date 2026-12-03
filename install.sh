@@ -25,6 +25,7 @@
 #   APP_PORT        Flask port (預設 9000)
 #   ENABLE_LINGER   1 = 自動 sudo loginctl enable-linger (預設 0)
 #   OPEN_FIREWALL   1 = 自動 sudo firewall-cmd 開 port (預設 0)
+#   ENABLE_INGEST   1 = 自動啟用派令 ingester 排程 (預設互動詢問,-y 時預設 Y)
 
 set -euo pipefail
 
@@ -237,6 +238,43 @@ else
     die "  service 啟動失敗"
 fi
 
+# ---------- Step 7b. dispatch_ingest timer (opt-in) ----------
+if [[ -f "$SCRIPT_DIR/dispatch_ingest.py" ]] && \
+   ( [[ "${ENABLE_INGEST:-0}" == "1" ]] || \
+     ask_yn "  (選) 啟用派令 ingester 排程? 每 5 分鐘掃 log/ 落 DB;/stats#flow 用上傳,不需要此步" "N" ); then
+    ING_SVC="$SVC_DIR/tsc-dispatch-ingest.service"
+    ING_TMR="$SVC_DIR/tsc-dispatch-ingest.timer"
+    cat > "$ING_SVC" <<EOF
+[Unit]
+Description=TSC TOOL dispatch log ingester (one-shot)
+
+[Service]
+Type=oneshot
+WorkingDirectory=$SCRIPT_DIR
+ExecStart=/usr/bin/python3 $SCRIPT_DIR/dispatch_ingest.py
+StandardOutput=append:$SCRIPT_DIR/log/dispatch_ingest.log
+StandardError=append:$SCRIPT_DIR/log/dispatch_ingest.log
+EOF
+    cat > "$ING_TMR" <<EOF
+[Unit]
+Description=Run tsc-dispatch-ingest every 5 minutes
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=5min
+Unit=tsc-dispatch-ingest.service
+
+[Install]
+WantedBy=timers.target
+EOF
+    systemctl --user daemon-reload
+    systemctl --user enable tsc-dispatch-ingest.timer >/dev/null 2>&1
+    systemctl --user start tsc-dispatch-ingest.timer
+    # 立即先跑一次讓 UI 一開就有資料
+    systemctl --user start tsc-dispatch-ingest.service || true
+    ok "  ingester timer 已啟用 (每 5 分鐘)"
+fi
+
 # ---------- Step 8. Linger + firewall (選) ----------
 info "[8/8] 選項設定"
 
@@ -277,6 +315,12 @@ echo "  服務管理:"
 echo "    systemctl --user status tsc-tool"
 echo "    systemctl --user restart tsc-tool"
 echo "    journalctl --user -u tsc-tool -f"
+echo
+echo "  派令 ingester (若已啟用):"
+echo "    systemctl --user status  tsc-dispatch-ingest.timer"
+echo "    systemctl --user list-timers tsc-dispatch-ingest.timer"
+echo "    systemctl --user start   tsc-dispatch-ingest.service  # 立即跑一次"
+echo "    tail -f log/dispatch_ingest.log"
 echo
 echo "  設定檔:"
 echo "    config.ini              (chmod 600, 含 DB 密碼)"

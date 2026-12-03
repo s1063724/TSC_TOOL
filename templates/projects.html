@@ -1,0 +1,292 @@
+{% extends '_base.html' %}
+{% block title %}TSC TOOL — 專案快照{% endblock %}
+
+{% block extra_styles %}
+<style>
+  .upload-grid { display: grid; grid-template-columns: 140px 1fr; gap: 12px 16px; align-items: center; max-width: 900px; }
+  .upload-grid label { margin: 0; font-size: 12pt; color: var(--text-dim); }
+  .upload-grid input[type=text] { width: 100%; box-sizing: border-box; padding: 7px 10px; font: 11.5pt var(--font-mono); }
+
+  .site-block { border: 1px solid var(--border); margin: 14px 0; }
+  .site-head { display: flex; justify-content: space-between; align-items: baseline; padding: 12px 18px; background: var(--bg-chip); border-bottom: 1px solid var(--border); }
+  .site-head h3 { margin: 0; font-size: 16pt; font-family: var(--font-heading); font-weight: 600; }
+  .site-head .n { font: 500 11pt var(--font-mono); color: var(--text-dim); }
+
+  .snap-row { display: grid; grid-template-columns: 90px 1fr 90px 110px 170px 320px;
+              gap: 14px; padding: 10px 18px; border-bottom: 1px solid var(--border);
+              align-items: center; font: 11pt var(--font-mono); }
+  .snap-row:last-child { border-bottom: 0; }
+  .snap-row .id { color: var(--accent-ink); font-weight: 600; }
+  .snap-row .label { color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--font-body); font-size: 11.5pt; }
+  .snap-row .label.empty { color: var(--text-dim); font-style: italic; }
+  .snap-row .num { color: var(--text-dim); text-align: right; }
+  .snap-row .date { color: var(--text-dim); font-size: 10.5pt; }
+  .snap-row .actions { display: flex; gap: 6px; justify-content: flex-end; }
+  .snap-row .actions button { padding: 4px 12px; font-size: 10.5pt; }
+  .snap-row.auto-backup { background: rgba(89,128,166,0.05); }
+  .snap-row.auto-backup .label { color: var(--accent-ink); font-style: italic; }
+  .snap-row.orphan { background: #f8e6e2; opacity: 0.85; }
+  .snap-row.orphan .id, .snap-row.orphan .num, .snap-row.orphan .date { color: var(--warn); }
+  .orphan-badge { display: inline-block; margin-left: 8px; padding: 1px 8px; background: var(--warn); color: var(--bg); font: 600 9pt var(--font-heading); letter-spacing: 0.06em; text-transform: uppercase; vertical-align: 2px; }
+  .snap-row .head-col { color: var(--text-dim); font-size: 10pt; letter-spacing: 0.06em; text-transform: uppercase; font-family: var(--font-body); font-weight: 600; }
+
+  .file-list { grid-column: 1 / -1; padding: 8px 18px 12px 108px; border-top: 1px dashed var(--border); background: rgba(29,31,32,0.02); }
+  .file-list .file-row { display: grid; grid-template-columns: 1fr 100px 100px; gap: 14px; padding: 4px 0; align-items: center; font: 10.5pt var(--font-mono); }
+  .file-list .file-row .fname { color: var(--text); }
+  .file-list .file-row .fsize { color: var(--text-dim); text-align: right; }
+  .file-list .file-row .fact  { text-align: right; }
+  .file-list .file-row .fact a { text-decoration: none; padding: 2px 10px; border: 1px solid var(--border-input); font-size: 10pt; color: var(--text); }
+  .file-list .file-row .fact a:hover { background: rgba(29,31,32,0.06); }
+  .file-list .empty { color: var(--text-dim); font-style: italic; padding: 8px 0; }
+
+  .live-block { border: 1px solid var(--accent); background: rgba(89,128,166,0.06); padding: 14px 18px; margin-bottom: 14px; }
+  .live-block .lbl { font: 600 10.5pt var(--font-body); letter-spacing: 0.12em; text-transform: uppercase; color: var(--accent-ink); }
+  .live-block .files { font: 11pt var(--font-mono); color: var(--text-dim); margin-top: 4px; }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="page-hero">
+  <div class="breadcrumb"><span class="no">06</span>PROJECT SNAPSHOTS</div>
+  <div class="hero-row">
+    <h1>專案快照</h1>
+    <span class="page-slug">/projects</span>
+  </div>
+  <p class="hero-desc">
+    不同廠的專案版本存在這裡,任何時候可回滾到 <code>project/</code>。回滾前系統會自動把當前 <code>project/</code> 存成新快照 (標記 <i>auto-backup</i>),不會遺失現行內容。
+  </p>
+</div>
+
+<div class="card">
+  <h2>Step 1. 上傳新快照</h2>
+  <div class="upload-grid">
+    <label for="site">廠 / Site *</label>
+    <input type="text" id="site" list="site-list" placeholder="例如 ASE_M1、K11、L4 (自己命名,同一廠的多個版本會歸類在一起)">
+    <datalist id="site-list"></datalist>
+    <label for="label">標籤 (選填)</label>
+    <input type="text" id="label" placeholder="例如 v1.2 before change / production 2026-09-25">
+    <label for="files">檔案 *</label>
+    <input type="file" id="files" multiple>
+  </div>
+  <div class="row" style="margin-top:14px">
+    <button id="uploadBtn" type="button">上傳建立快照</button>
+    <span id="uploadStatus" style="margin-left:14px;color:var(--text-dim);font:11pt var(--font-mono)"></span>
+  </div>
+  <div class="progress" id="progressWrap" style="display:none;margin-top:10px"><div class="bar" id="progressBar"></div></div>
+</div>
+
+<div class="card">
+  <h2>Step 2. 已保存的快照</h2>
+  <div style="display:flex;gap:14px;align-items:center;margin-bottom:8px">
+    <span class="field-label">只看廠:</span>
+    <select id="siteFilter" style="padding:5px 10px;font:11pt var(--font-mono)"><option value="">全部</option></select>
+    <button class="btn-secondary" id="refreshBtn" type="button" style="margin-left:8px">重新整理</button>
+    <span id="listSummary" style="margin-left:auto;color:var(--text-dim);font:11pt var(--font-mono)"></span>
+  </div>
+  <div id="siteList"></div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function () {
+  var $ = function (id) { return document.getElementById(id); };
+  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+  function fmtBytes(n) {
+    if (n < 1024) return n + ' B';
+    if (n < 1048576) return (n/1024).toFixed(1) + ' KB';
+    if (n < 1073741824) return (n/1048576).toFixed(1) + ' MB';
+    return (n/1073741824).toFixed(2) + ' GB';
+  }
+  function fmtDate(iso) {
+    if (!iso) return '—';
+    return iso.slice(0, 19).replace('T', ' ');
+  }
+  function isAutoBackup(label) {
+    return !!(label && label.indexOf('auto-backup') === 0);
+  }
+
+  $('uploadBtn').addEventListener('click', doUpload);
+  $('refreshBtn').addEventListener('click', refresh);
+  $('siteFilter').addEventListener('change', renderTable);
+
+  var _data = { sites: {}, total: 0 };
+
+  function refresh() {
+    fetch('/api/projects').then(r => r.json()).then(d => {
+      _data = d || { sites: {}, total: 0 };
+      var siteNames = Object.keys(_data.sites).sort();
+      var filt = $('siteFilter');
+      var cur = filt.value;
+      filt.innerHTML = '<option value="">全部 (' + _data.total + ')</option>' +
+        siteNames.map(s => '<option value="' + esc(s) + '">' + esc(s) + ' (' + _data.sites[s].length + ')</option>').join('');
+      if (cur && siteNames.indexOf(cur) >= 0) filt.value = cur;
+      // Populate site-list datalist for input hints
+      $('site-list').innerHTML = siteNames.map(s => '<option value="' + esc(s) + '">').join('');
+      var orphans = _data.orphans || 0;
+      var msg = _data.total + ' 個快照 · ' + siteNames.length + ' 個廠';
+      if (orphans) msg += ' · ⚠ ' + orphans + ' 個檔案遺失 (只剩 DB row)';
+      $('listSummary').innerHTML = orphans
+        ? '<span style="color:var(--warn)">' + esc(msg) + '</span>'
+        : esc(msg);
+      renderTable();
+    }).catch(e => { $('listSummary').textContent = '讀取失敗: ' + e.message; });
+  }
+
+  function renderTable() {
+    var pick = $('siteFilter').value;
+    var siteNames = Object.keys(_data.sites).sort();
+    if (pick) siteNames = siteNames.filter(s => s === pick);
+    if (!siteNames.length) {
+      $('siteList').innerHTML = '<div style="padding:20px;color:var(--text-dim);font-style:italic;text-align:center">尚無快照,先上傳一個試看看</div>';
+      return;
+    }
+    var html = siteNames.map(site => {
+      var rows = _data.sites[site];
+      var totalBytes = rows.reduce((s, r) => s + (r.total_bytes || 0), 0);
+      return '<div class="site-block">' +
+        '<div class="site-head">' +
+          '<h3>' + esc(site) + '</h3>' +
+          '<span class="n">' + rows.length + ' 個快照 · 共 ' + fmtBytes(totalBytes) + '</span>' +
+        '</div>' +
+        '<div class="snap-row" style="background:transparent;border-bottom:1px solid var(--text)">' +
+          '<div class="head-col">#</div>' +
+          '<div class="head-col">Label</div>' +
+          '<div class="head-col" style="text-align:right">Files</div>' +
+          '<div class="head-col" style="text-align:right">Size</div>' +
+          '<div class="head-col">Uploaded</div>' +
+          '<div class="head-col" style="text-align:right">Actions</div>' +
+        '</div>' +
+        rows.map(r => {
+          var isAuto = isAutoBackup(r.label);
+          var isOrphan = r.on_disk === false;
+          var labelHtml = esc(r.label || '(未命名)') + (isOrphan ? '<span class="orphan-badge" title="projects/' + r.id + '/ 已不存在,只剩 DB row">檔案遺失</span>' : '');
+          var actions = isOrphan
+            ? '<button type="button" class="btn-secondary" data-act="delete" data-id="' + r.id + '">清除 DB row</button>'
+            : '<button type="button" class="btn-secondary" data-act="toggle" data-id="' + r.id + '">檔案</button>' +
+              '<a href="/api/projects/' + r.id + '/zip" class="btn-secondary" style="text-decoration:none;padding:4px 12px;font-size:10.5pt;display:inline-block;line-height:1.4">下載 zip</a>' +
+              '<button type="button" data-act="restore" data-id="' + r.id + '">回滾</button>' +
+              '<button type="button" class="btn-secondary" data-act="delete" data-id="' + r.id + '">刪除</button>';
+          return '<div class="snap-row' + (isAuto ? ' auto-backup' : '') + (isOrphan ? ' orphan' : '') + '" data-snap-id="' + r.id + '">' +
+            '<div class="id">#' + r.id + '</div>' +
+            '<div class="label' + (r.label ? '' : ' empty') + '">' + labelHtml + '</div>' +
+            '<div class="num">' + (r.file_count || 0) + '</div>' +
+            '<div class="num">' + fmtBytes(r.total_bytes || 0) + '</div>' +
+            '<div class="date">' + fmtDate(r.created_at) + '</div>' +
+            '<div class="actions">' + actions + '</div>' +
+          '</div>' +
+          (isOrphan ? '' : '<div class="file-list" id="files-' + r.id + '" style="display:none"></div>');
+        }).join('') +
+      '</div>';
+    }).join('');
+    $('siteList').innerHTML = html;
+    // Wire action buttons
+    $('siteList').querySelectorAll('button[data-act]').forEach(b => {
+      b.addEventListener('click', () => {
+        var act = b.dataset.act, id = b.dataset.id;
+        if (act === 'restore') doRestore(id);
+        else if (act === 'delete') doDelete(id);
+        else if (act === 'toggle') doToggleFiles(id);
+      });
+    });
+  }
+
+  function doToggleFiles(id) {
+    var box = $('files-' + id);
+    if (!box) return;
+    if (box.style.display !== 'none') {
+      box.style.display = 'none';
+      return;
+    }
+    box.style.display = '';
+    box.innerHTML = '<div class="empty">載入中…</div>';
+    fetch('/api/projects/' + id + '/files').then(r => r.json()).then(d => {
+      var files = d.files || [];
+      if (!files.length) { box.innerHTML = '<div class="empty">(此快照沒有檔案)</div>'; return; }
+      box.innerHTML = files.map(f =>
+        '<div class="file-row">' +
+          '<div class="fname">' + esc(f.name) + '</div>' +
+          '<div class="fsize">' + fmtBytes(f.size) + '</div>' +
+          '<div class="fact"><a href="/api/projects/' + id + '/files/' + encodeURIComponent(f.name) + '">下載</a></div>' +
+        '</div>'
+      ).join('');
+    }).catch(e => { box.innerHTML = '<div class="empty">讀取失敗: ' + esc(e.message) + '</div>'; });
+  }
+
+  function doUpload() {
+    var site = $('site').value.trim();
+    var label = $('label').value.trim();
+    var files = $('files').files;
+    if (!site) { alert('請填廠 / Site 名稱'); $('site').focus(); return; }
+    if (!files.length) { alert('請選檔案'); return; }
+
+    var fd = new FormData();
+    fd.append('site', site);
+    if (label) fd.append('label', label);
+    for (var i = 0; i < files.length; i++) fd.append('files', files[i], files[i].name);
+
+    var wrap = $('progressWrap'), bar = $('progressBar');
+    wrap.style.display = 'block'; bar.style.width = '10%';
+    $('uploadBtn').disabled = true;
+    $('uploadStatus').textContent = '上傳中…';
+
+    var xhr = new XMLHttpRequest();
+    xhr.open('POST', '/api/projects/upload');
+    xhr.upload.onprogress = e => {
+      if (e.lengthComputable) bar.style.width = (10 + 80 * e.loaded / e.total).toFixed(1) + '%';
+    };
+    xhr.onload = () => {
+      bar.style.width = '100%';
+      setTimeout(() => { wrap.style.display = 'none'; bar.style.width = '0'; }, 400);
+      $('uploadBtn').disabled = false;
+      if (xhr.status !== 200) {
+        try { var e = JSON.parse(xhr.responseText); alert(e.error || 'HTTP ' + xhr.status); }
+        catch { alert('HTTP ' + xhr.status); }
+        $('uploadStatus').textContent = '失敗';
+        return;
+      }
+      try {
+        var d = JSON.parse(xhr.responseText);
+        var s = d.snapshot;
+        $('uploadStatus').textContent = '✔ #' + s.id + ' · ' + s.file_count + ' 檔 · ' + fmtBytes(s.total_bytes);
+        $('site').value = ''; $('label').value = ''; $('files').value = '';
+        refresh();
+      } catch (e) { alert('parse 回應失敗: ' + e.message); }
+    };
+    xhr.onerror = () => { wrap.style.display = 'none'; $('uploadBtn').disabled = false; alert('上傳失敗 (network)'); };
+    xhr.send(fd);
+  }
+
+  function doRestore(id) {
+    var msg =
+      '將快照 #' + id + ' 的所有檔案覆蓋到 project/ 目錄。\n\n' +
+      '安全機制:當前 project/ 內容會先被自動存成新快照 (auto-backup),隨時可再回滾回來。\n\n' +
+      '確定要繼續?';
+    if (!confirm(msg)) return;
+    fetch('/api/projects/' + id + '/restore', { method: 'POST' })
+      .then(r => r.json().then(d => ({status: r.status, body: d})))
+      .then(({status, body}) => {
+        if (status !== 200) { alert(body.error || 'restore 失敗'); return; }
+        var m = '✔ 回滾完成 · 覆蓋 ' + body.restored_files + ' 檔';
+        if (body.backup_id) m += ' · 原內容已存為快照 #' + body.backup_id;
+        alert(m);
+        refresh();
+      })
+      .catch(e => alert('restore 失敗: ' + e.message));
+  }
+
+  function doDelete(id) {
+    if (!confirm('刪除快照 #' + id + '?此操作無法復原 (檔案會從磁碟移除)。')) return;
+    fetch('/api/projects/' + id, { method: 'DELETE' })
+      .then(r => r.json())
+      .then(d => {
+        if (d.ok) { refresh(); }
+        else alert(d.error || 'delete 失敗');
+      })
+      .catch(e => alert('delete 失敗: ' + e.message));
+  }
+
+  refresh();
+})();
+</script>
+{% endblock %}

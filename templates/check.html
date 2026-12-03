@@ -49,6 +49,19 @@ table { width: 100%; border-collapse: collapse; font-size: 12pt; }
   .diff-table td details summary { font-size: 12pt; }
   .diff-table td pre { font-size: 12pt; }
   .diff-table td .small { font-size: 11pt; }
+
+  /* Nested settings — one <details> per top-level key */
+  .settings-group { margin: 6px 0; padding: 6px 10px; border: 1px solid var(--border); border-radius: 4px; background: var(--bg); }
+  .settings-group[open] { background: var(--bg-input); }
+  .settings-group > summary {
+    cursor: pointer; padding: 4px 2px; font-size: 12pt; list-style: none;
+    display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  }
+  .settings-group > summary::-webkit-details-marker { display: none; }
+  .settings-group > summary::before {
+    content: '▸'; color: var(--text-dim); display: inline-block; width: 10px; transition: transform .12s;
+  }
+  .settings-group[open] > summary::before { transform: rotate(90deg); }
 </style>
 {% endblock %}
 
@@ -56,7 +69,7 @@ table { width: 100%; border-collapse: collapse; font-size: 12pt; }
 <div class="page-hero">
   <div class="breadcrumb"><span class="no">02</span>TSC PROJECT JSON</div>
   <div class="hero-row">
-    <h1>檢查重複設定 · 新舊專案比對</h1>
+    <h1>專案檢查</h1>
     <span class="page-slug">/check</span>
   </div>
   <p class="hero-desc">在 TSC project JSON 上做重複檢查或新舊版本比對。全部處理在瀏覽器內,原檔不動。</p>
@@ -131,6 +144,19 @@ table { width: 100%; border-collapse: collapse; font-size: 12pt; }
     <input type="file" id="newFileInput" accept=".json,application/json">
     <span id="newFileInfo" class="small" style="margin-left:8px"></span>
   </div>
+</div>
+
+<div class="card">
+  <h2>Step 1b. 上傳現場 settings/ 檔 (可選,做三方比對)</h2>
+  <div class="row">
+    <input type="file" id="liveFilesInput" multiple accept=".txt,.json,application/json,text/plain">
+    <button type="button" id="liveClearBtn" class="btn-secondary" disabled>清空現場</button>
+    <span id="liveInfo" class="small" style="margin-left:8px"></span>
+  </div>
+  <div class="small" style="margin-top:4px">
+    自動辨識檔名: <code>EqSettings</code>、<code>VehicleSettings</code>、<code>TSCSettings</code>、<code>MapSettings</code>、<code>ZoneSettings</code>、<code>SectorSettings</code>。上傳後,執行比對會多出「現場 vs 舊」和「現場 vs 新」兩區。
+  </div>
+  <div id="liveStatus" class="small" style="margin-top:8px"></div>
 </div>
 
 <div class="card" id="cmpOptCard" style="display:none">
@@ -436,13 +462,87 @@ let oldData = null, newData = null;
 let oldName = '', newName = '';
 let lastDiffs = null;
 
+// Live site settings/ uploads. Recognised by filename substring.
+// The Ack key is what we look up internally; the value is the aspect config used
+// by the diff engine (project field to compare against + how to match items).
+const LIVE_ASPECTS = {
+  Eq:      { fnKey: 'eqsettings',      title: 'Equipment',       compareVs: 'workstations-flat', idField: 'equipmentID' },
+  Vehicle: { fnKey: 'vehiclesettings', title: 'Vehicles',        compareVs: 'array',              projectField: 'vehicles', projectIdField: 'id',     liveIdField: 'vehicleID' },
+  TSC:     { fnKey: 'tscsettings',     title: 'TSC 系統設定',    compareVs: 'deep',               projectField: 'settings' },
+  Map:     { fnKey: 'mapsettings',     title: 'Map (graph)',     compareVs: 'graph',              projectField: 'graph' },
+  Zone:    { fnKey: 'zonesettings',    title: 'Zones',           compareVs: 'array',              projectField: 'zones',    projectIdField: 'zoneID', liveIdField: 'zoneID' },
+  Sector:  { fnKey: 'sectorsettings',  title: 'Sectors',         compareVs: 'deep',               projectField: 'sectors' },
+};
+let liveData = {};       // aspectKey -> parsed JSON
+let liveFileNames = {};  // aspectKey -> filename shown to user
+
 document.querySelectorAll('.tab-btn').forEach(btn => {
   btn.addEventListener('click', () => switchMode(btn.dataset.mode));
 });
 document.getElementById('oldFileInput').addEventListener('change', e => loadCompareFile('old', e));
 document.getElementById('newFileInput').addEventListener('change', e => loadCompareFile('new', e));
+document.getElementById('liveFilesInput').addEventListener('change', e => loadLiveFiles(e.target.files));
+document.getElementById('liveClearBtn').addEventListener('click', clearLive);
 document.getElementById('cmpRunBtn').addEventListener('click', runCompare);
 document.getElementById('cmpExportBtn').addEventListener('click', exportDiffCSV);
+
+function loadLiveFiles(fileList) {
+  const files = Array.from(fileList || []);
+  if (!files.length) return;
+  let handled = 0, unknown = [];
+  const promises = files.map(f => new Promise(resolve => {
+    const lname = f.name.toLowerCase().replace(/\.(txt|json)$/, '');
+    const aspectEntry = Object.entries(LIVE_ASPECTS).find(([, cfg]) => lname.includes(cfg.fnKey));
+    if (!aspectEntry) { unknown.push(f.name); return resolve(); }
+    const [aspect] = aspectEntry;
+    const reader = new FileReader();
+    reader.onload = ev => {
+      try {
+        liveData[aspect] = JSON.parse(ev.target.result);
+        liveFileNames[aspect] = f.name;
+        handled++;
+      } catch (err) {
+        liveData[aspect] = null;
+        liveFileNames[aspect] = `${f.name} (解析失敗: ${err.message})`;
+      }
+      resolve();
+    };
+    reader.onerror = () => resolve();
+    reader.readAsText(f);
+  }));
+  Promise.all(promises).then(() => {
+    renderLiveStatus(unknown);
+    document.getElementById('liveClearBtn').disabled = !Object.keys(liveData).length;
+    document.getElementById('liveFilesInput').value = '';
+  });
+}
+
+function clearLive() {
+  liveData = {};
+  liveFileNames = {};
+  document.getElementById('liveClearBtn').disabled = true;
+  document.getElementById('liveInfo').textContent = '';
+  document.getElementById('liveStatus').innerHTML = '';
+}
+
+function renderLiveStatus(unknown) {
+  const parts = Object.keys(LIVE_ASPECTS).map(k => {
+    const cfg = LIVE_ASPECTS[k];
+    if (liveData[k] == null) {
+      return `<span class="tag-kind" style="opacity:.5">${k}: —</span>`;
+    }
+    const d = liveData[k];
+    const size = Array.isArray(d) ? `${d.length} 筆` : `${Object.keys(d).length} keys`;
+    return `<span class="tag-kind" title="${escapeHtml(liveFileNames[k]||'')}">${k}: <b>${size}</b></span>`;
+  }).join(' ');
+  const unknownMsg = unknown && unknown.length
+    ? ` <span class="warn">不認得: ${escapeHtml(unknown.join(', '))}</span>`
+    : '';
+  document.getElementById('liveInfo').innerHTML = Object.keys(liveData).length
+    ? `已載入 ${Object.keys(liveData).length} / ${Object.keys(LIVE_ASPECTS).length} 種${unknownMsg}`
+    : `尚未上傳${unknownMsg}`;
+  document.getElementById('liveStatus').innerHTML = parts;
+}
 
 function switchMode(mode) {
   document.querySelectorAll('.tab-btn').forEach(b => {
@@ -571,16 +671,32 @@ function diffStationsByGrid(oldCells, newCells, ignoreRuntime, ignoreEmptyBoth) 
   return { added, removed, modified };
 }
 
-function diffArrayById(oldArr, newArr, idField) {
+function diffArrayById(oldArr, newArr, idField, opts) {
+  opts = opts || {};
   const om = new Map(), nm = new Map();
-  for (const it of (oldArr || [])) if (it && it[idField] != null) om.set(String(it[idField]), it);
-  for (const it of (newArr || [])) if (it && it[idField] != null) nm.set(String(it[idField]), it);
+  const keyFn = opts.keyFn || (it => it && it[idField]);
+  // Fall back to positional index when an item has no id — routemaps / logical
+  // are often ordered lists with no explicit id field.
+  const useIdxFallback = opts.indexFallback;
+  const add = (arr, map) => {
+    for (let i = 0; i < (arr || []).length; i++) {
+      const it = arr[i];
+      let k = keyFn(it);
+      if ((k == null || k === '') && useIdxFallback) k = `#${i}`;
+      if (k != null && k !== '') map.set(String(k), it);
+    }
+  };
+  add(oldArr, om); add(newArr, nm);
   const added = [], removed = [], modified = [];
   for (const [k, v] of nm) if (!om.has(k)) added.push({ key: k, item: v });
   for (const [k, v] of om) if (!nm.has(k)) removed.push({ key: k, item: v });
   for (const [k, ov] of om) {
     const nv = nm.get(k); if (!nv) continue;
-    if (JSON.stringify(ov) !== JSON.stringify(nv)) modified.push({ key: k, old: ov, new: nv });
+    if (JSON.stringify(ov) !== JSON.stringify(nv)) {
+      // Attach per-field changes so the UI can drill down into modified items.
+      const changes = diffCellFields(ov, nv, false);
+      modified.push({ key: k, old: ov, new: nv, changes });
+    }
   }
   return { added, removed, modified };
 }
@@ -667,6 +783,48 @@ function runCompare() {
       edgesNew: ((newData.graph || {}).edges || []).length,
     },
     settings: diffSettings(oldData.settings, newData.settings),
+    routemaps: {
+      oldCount: (oldData.routemaps || []).length,
+      newCount: (newData.routemaps || []).length,
+      byId: diffArrayById(oldData.routemaps, newData.routemaps, 'file', { indexFallback: true }),
+    },
+    materialflow: {
+      edgesOld: ((oldData.materialflow || {}).edges || []).length,
+      edgesNew: ((newData.materialflow || {}).edges || []).length,
+      nodesOld: ((oldData.materialflow || {}).nodes || []).length,
+      nodesNew: ((newData.materialflow || {}).nodes || []).length,
+    },
+    logical: {
+      oldCount: (oldData.logical || []).length,
+      newCount: (newData.logical || []).length,
+      byId: diffArrayById(oldData.logical, newData.logical, null, {
+        keyFn: (_, i) => null,   // never id-match — always use #idx
+        indexFallback: true,
+      }),
+    },
+    systems: {
+      oldCount: (oldData.systems || []).length,
+      newCount: (newData.systems || []).length,
+      oldRaw: JSON.stringify(oldData.systems || []),
+      newRaw: JSON.stringify(newData.systems || []),
+    },
+    misc: diffSettings({
+      default_project: oldData.default_project,
+      idLetters: oldData.idLetters,
+      area_options: oldData.area_options,
+      portsBufferPriority: oldData.portsBufferPriority,
+      projectName: oldData.projectName,
+      filename: oldData.filename,
+      version: oldData.version,
+    }, {
+      default_project: newData.default_project,
+      idLetters: newData.idLetters,
+      area_options: newData.area_options,
+      portsBufferPriority: newData.portsBufferPriority,
+      projectName: newData.projectName,
+      filename: newData.filename,
+      version: newData.version,
+    }),
     meta: {
       oldName, newName,
       oldProjectName: oldData.projectName || '',
@@ -676,10 +834,110 @@ function runCompare() {
     },
   };
 
+  // Three-way: compute live vs each project side if any live data present
+  if (Object.keys(liveData).length) {
+    diffs.liveVsOld = computeLiveDiffs(liveData, oldData, ignoreRuntime);
+    diffs.liveVsNew = computeLiveDiffs(liveData, newData, ignoreRuntime);
+  }
+
   lastDiffs = diffs;
   renderCompareResults(diffs);
   document.getElementById('cmpExportBtn').disabled = false;
   document.getElementById('cmpInfo').innerHTML = `比對完成 (${new Date().toLocaleTimeString()})`;
+}
+
+// ==================== Live vs Project diffs ====================
+
+// Extract project.workstations (nested by floor/row/col) to a flat list
+// of cells keyed by equipmentID — matches EqSettings.txt's shape.
+function flattenWorkstationsToEq(projectData) {
+  const out = new Map();
+  for (const w of (projectData.workstations || [])) {
+    const floor = w.floor || '';
+    const stations = w.stations || [];
+    for (let r = 0; r < stations.length; r++) {
+      for (let c = 0; c < (stations[r] || []).length; c++) {
+        const cell = stations[r][c] || {};
+        const key = cell.equipmentID || cell.portID || cell.id;
+        if (!key) continue;
+        // Attach location so we can show where the mismatch is
+        out.set(String(key), Object.assign({}, cell, { _floor: floor, _row: r, _col: c }));
+      }
+    }
+  }
+  return out;
+}
+
+// Diff two objects by (idField)-keyed lookup, returning added/removed/modified
+// with per-field field-level changes. Runtime fields optionally suppressed.
+function diffKeyedList(liveArr, projArr, liveIdField, projIdField, ignoreRuntime) {
+  const liveMap = new Map();
+  for (const it of (liveArr || [])) {
+    const k = it && it[liveIdField];
+    if (k != null && k !== '') liveMap.set(String(k), it);
+  }
+  const projMap = new Map();
+  if (projArr instanceof Map) {
+    for (const [k, v] of projArr) projMap.set(k, v);
+  } else {
+    for (const it of (projArr || [])) {
+      const k = it && it[projIdField];
+      if (k != null && k !== '') projMap.set(String(k), it);
+    }
+  }
+  const added = [], removed = [], modified = [];
+  for (const [k, v] of liveMap) if (!projMap.has(k)) added.push({ key: k, item: v });
+  for (const [k, v] of projMap) if (!liveMap.has(k)) removed.push({ key: k, item: v });
+  for (const [k, lv] of liveMap) {
+    const pv = projMap.get(k);
+    if (!pv) continue;
+    const changes = diffCellFields(lv, pv, ignoreRuntime);
+    if (changes.length) modified.push({ key: k, live: lv, proj: pv, changes });
+  }
+  return { added, removed, modified };
+}
+
+// Project.settings can hold zones/sectors nested; try direct, then settings.zones, etc.
+function findInProject(projectData, projectField) {
+  if (!projectData) return undefined;
+  if (projectData[projectField] !== undefined) return projectData[projectField];
+  const s = projectData.settings || {};
+  if (s[projectField] !== undefined) return s[projectField];
+  return undefined;
+}
+
+function computeLiveDiffs(live, project, ignoreRuntime) {
+  const out = { present: {}, missingProject: [] };
+  if (!project) return out;
+
+  for (const [aspect, cfg] of Object.entries(LIVE_ASPECTS)) {
+    if (live[aspect] == null) continue;
+    const liveVal = live[aspect];
+
+    if (cfg.compareVs === 'workstations-flat') {
+      const projMap = flattenWorkstationsToEq(project);
+      if (!projMap.size) { out.missingProject.push(aspect); continue; }
+      out.present[aspect] = { kind: 'array', diff: diffKeyedList(liveVal, projMap, cfg.idField, cfg.idField, ignoreRuntime) };
+    } else if (cfg.compareVs === 'array') {
+      const projArr = findInProject(project, cfg.projectField);
+      if (!Array.isArray(projArr)) { out.missingProject.push(aspect); continue; }
+      out.present[aspect] = { kind: 'array', diff: diffKeyedList(liveVal, projArr, cfg.liveIdField, cfg.projectIdField, ignoreRuntime) };
+    } else if (cfg.compareVs === 'graph') {
+      const g = findInProject(project, cfg.projectField) || {};
+      out.present[aspect] = {
+        kind: 'graph',
+        nodesLive: ((liveVal || {}).nodes || []).length,
+        nodesProj: (g.nodes || []).length,
+        edgesLive: ((liveVal || {}).edges || []).length,
+        edgesProj: (g.edges || []).length,
+      };
+    } else if (cfg.compareVs === 'deep') {
+      const projObj = findInProject(project, cfg.projectField);
+      if (projObj === undefined) { out.missingProject.push(aspect); continue; }
+      out.present[aspect] = { kind: 'deep', changes: diffSettings(projObj, liveVal) };
+    }
+  }
+  return out;
 }
 
 function countBadge(label, n, cls) {
@@ -717,10 +975,110 @@ function renderCompareResults(d) {
     { metric: 'edges', oldV: gr.edgesOld, newV: gr.edgesNew },
   ]));
 
+  // Routemaps
+  if (d.routemaps) {
+    parts.push(renderCountAndListDiff('Routemaps (地圖引用)',
+      d.routemaps.oldCount, d.routemaps.newCount, d.routemaps.byId));
+  }
+
+  // Material flow
+  if (d.materialflow) {
+    parts.push(renderCountTable('Material Flow 數量摘要', [
+      { metric: 'nodes', oldV: d.materialflow.nodesOld, newV: d.materialflow.nodesNew },
+      { metric: 'edges', oldV: d.materialflow.edgesOld, newV: d.materialflow.edgesNew },
+    ]));
+  }
+
+  // Logical (per-floor dims)
+  if (d.logical) {
+    parts.push(renderCountAndListDiff('Logical (每樓層 width/height)',
+      d.logical.oldCount, d.logical.newCount, d.logical.byId));
+  }
+
+  // Systems: usually a short list — show raw side-by-side if changed
+  if (d.systems && d.systems.oldRaw !== d.systems.newRaw) {
+    parts.push(`<div class="diff-section">
+      <h3>Systems ${countBadge('Δ', 1, 'modified')}</h3>
+      <table class="diff-table"><thead><tr><th>Old</th><th>New</th></tr></thead>
+      <tbody><tr>
+        ${renderValueCell(d.systems.oldRaw, 'old', null, 'old')}
+        ${renderValueCell(d.systems.newRaw, 'new', null, 'new')}
+      </tr></tbody></table>
+    </div>`);
+  }
+
+  // Misc top-level scalars / small dicts (projectName / filename / version /
+  // default_project / idLetters / area_options / portsBufferPriority)
+  if (d.misc && d.misc.length) {
+    parts.push(renderSettingsDiff(d.misc, '其他頂層欄位'));
+  }
+
   parts.push(renderSettingsDiff(d.settings));
+
+  // Three-way sections
+  if (d.liveVsOld) parts.push(renderLiveSection('現場 vs 舊 (已部署未同步?)', d.liveVsOld));
+  if (d.liveVsNew) parts.push(renderLiveSection('現場 vs 新 (部署後會不同嗎?)', d.liveVsNew));
 
   document.getElementById('cmpResults').innerHTML = parts.join('');
   document.getElementById('cmpResultCard').style.display = 'block';
+}
+
+function renderLiveSection(title, liveDiff) {
+  const inner = [];
+  const aspects = Object.keys(liveDiff.present);
+  if (!aspects.length) {
+    inner.push(`<div class="diff-empty-note">沒有任何現場檔可比對此側 project</div>`);
+  }
+  for (const aspect of aspects) {
+    const cfg = LIVE_ASPECTS[aspect];
+    const item = liveDiff.present[aspect];
+    if (item.kind === 'array') {
+      inner.push(renderLiveKeyList(`${aspect} — ${cfg.title}`, item.diff));
+    } else if (item.kind === 'deep') {
+      inner.push(renderSettingsDiff(item.changes, `${aspect} — ${cfg.title} (deep diff)`));
+    } else if (item.kind === 'graph') {
+      inner.push(renderCountTable(`${aspect} — ${cfg.title}`, [
+        { metric: 'nodes', oldV: item.nodesProj, newV: item.nodesLive },
+        { metric: 'edges', oldV: item.edgesProj, newV: item.edgesLive },
+      ], { oldLabel: 'project', newLabel: '現場' }));
+    }
+  }
+  if (liveDiff.missingProject && liveDiff.missingProject.length) {
+    inner.push(`<div class="diff-empty-note">Project 內找不到對應欄位: ${liveDiff.missingProject.join(', ')}</div>`);
+  }
+  return `<div class="diff-section">
+    <h3>${escapeHtml(title)}</h3>
+    ${inner.join('')}
+  </div>`;
+}
+
+function renderLiveKeyList(title, d) {
+  const addedBadge    = countBadge('現場多的 ' + d.added.length,    d.added.length,    'added');
+  const removedBadge  = countBadge('project 多的 ' + d.removed.length, d.removed.length,  'removed');
+  const modifiedBadge = countBadge('欄位不同 ' + d.modified.length, d.modified.length, 'modified');
+  const total = d.added.length + d.removed.length + d.modified.length;
+  if (total === 0) {
+    return `<div class="diff-section" style="margin:8px 0; padding: 10px 12px;">
+      <h3 style="font-size:14pt">${escapeHtml(title)} ${addedBadge}${removedBadge}${modifiedBadge}</h3>
+      <div class="diff-empty-note">沒有差異</div>
+    </div>`;
+  }
+  const rows = [];
+  for (const it of d.added)    rows.push(`<tr class="added">${kindCell('added')}<td>${escapeHtml(it.key)}</td><td colspan="2">現場有,project 沒有</td></tr>`);
+  for (const it of d.removed)  rows.push(`<tr class="removed">${kindCell('removed')}<td>${escapeHtml(it.key)}</td><td colspan="2">project 有,現場沒有</td></tr>`);
+  for (const it of d.modified) {
+    const chg = it.changes.map(c =>
+      `<div><b>${escapeHtml(c.field)}</b>: <span class="old">現場=${escapeHtml(JSON.stringify(c.old))}</span> → <span class="new">project=${escapeHtml(JSON.stringify(c.new))}</span></div>`
+    ).join('');
+    rows.push(`<tr class="modified">${kindCell('modified')}<td>${escapeHtml(it.key)}</td><td colspan="2"><details><summary>${it.changes.length} 個欄位不同</summary>${chg}</details></td></tr>`);
+  }
+  return `<div class="diff-section" style="margin:8px 0; padding: 10px 12px;">
+    <h3 style="font-size:14pt">${escapeHtml(title)} ${addedBadge}${removedBadge}${modifiedBadge}</h3>
+    <div class="diff-table-wrap"><table class="diff-table">
+      <thead><tr><th style="width:90px">kind</th><th>key</th><th colspan="2">差異</th></tr></thead>
+      <tbody>${rows.join('')}</tbody>
+    </table></div>
+  </div>`;
 }
 
 function kindCell(kind) {
@@ -822,18 +1180,45 @@ function renderKeyListDiff(title, d) {
     </div>`;
   }
   const rows = [];
-  for (const a of d.added)    rows.push(`<tr class="added">${kindCell('added')}<td>${escapeHtml(a.key)}</td></tr>`);
-  for (const a of d.removed)  rows.push(`<tr class="removed">${kindCell('removed')}<td>${escapeHtml(a.key)}</td></tr>`);
-  for (const a of d.modified) rows.push(`<tr class="modified">${kindCell('modified')}<td>${escapeHtml(a.key)}</td></tr>`);
+  for (const a of d.added)    rows.push(`<tr class="added">${kindCell('added')}<td>${escapeHtml(a.key)}</td><td></td></tr>`);
+  for (const a of d.removed)  rows.push(`<tr class="removed">${kindCell('removed')}<td>${escapeHtml(a.key)}</td><td></td></tr>`);
+  for (const a of d.modified) {
+    const fieldsCell = renderModifiedFieldsCell(a);
+    rows.push(`<tr class="modified">${kindCell('modified')}<td>${escapeHtml(a.key)}</td><td>${fieldsCell}</td></tr>`);
+  }
   return `<div class="diff-section">
     <h3>${escapeHtml(title)} ${addedBadge}${removedBadge}${modifiedBadge}</h3>
     <div class="diff-table-wrap">
       <table class="diff-table">
-        <thead><tr><th style="width:80px">類別</th><th>Key</th></tr></thead>
+        <thead><tr><th style="width:80px">類別</th><th style="width:200px">Key</th><th>變更欄位 (old → new)</th></tr></thead>
         <tbody>${rows.join('')}</tbody>
       </table>
     </div>
   </div>`;
+}
+
+// One <details> block per modified item with field-by-field old→new.
+// Very compact for short values, expandable for long/nested ones.
+function renderModifiedFieldsCell(mod) {
+  const changes = mod.changes || [];
+  if (!changes.length) return '<span class="small">(整體差異)</span>';
+  const brief = changes.slice(0, 3).map(c => escapeHtml(c.field)).join(', ');
+  const rest = changes.length > 3 ? ` +${changes.length - 3}` : '';
+  const rows = changes.map(c => {
+    const oldStr = c.old === undefined ? '—' : JSON.stringify(c.old);
+    const newStr = c.new === undefined ? '—' : JSON.stringify(c.new);
+    return `<tr>
+      <td class="k-cell" style="width:180px">${escapeHtml(c.field)}</td>
+      ${renderValueCell(c.old === undefined ? undefined : oldStr, 'old', null, 'old')}
+      ${renderValueCell(c.new === undefined ? undefined : newStr, 'new', null, 'new')}
+    </tr>`;
+  }).join('');
+  return `<details><summary style="cursor:pointer">${brief}${rest} <span class="small">(${changes.length} 個欄位)</span></summary>
+    <table class="diff-table" style="margin-top:6px">
+      <thead><tr><th>欄位</th><th>Old</th><th>New</th></tr></thead>
+      <tbody>${rows}</tbody>
+    </table>
+  </details>`;
 }
 
 function renderCountAndListDiff(title, oldCount, newCount, byId) {
@@ -851,12 +1236,15 @@ function renderCountAndListDiff(title, oldCount, newCount, byId) {
   let listTable = '';
   if (byId.added.length || byId.removed.length || byId.modified.length) {
     const rows = [];
-    for (const a of byId.added)    rows.push(`<tr class="added">${kindCell('added')}<td>${escapeHtml(a.key)}</td></tr>`);
-    for (const a of byId.removed)  rows.push(`<tr class="removed">${kindCell('removed')}<td>${escapeHtml(a.key)}</td></tr>`);
-    for (const a of byId.modified) rows.push(`<tr class="modified">${kindCell('modified')}<td>${escapeHtml(a.key)}</td></tr>`);
+    for (const a of byId.added)    rows.push(`<tr class="added">${kindCell('added')}<td>${escapeHtml(a.key)}</td><td></td></tr>`);
+    for (const a of byId.removed)  rows.push(`<tr class="removed">${kindCell('removed')}<td>${escapeHtml(a.key)}</td><td></td></tr>`);
+    for (const a of byId.modified) {
+      const cell = renderModifiedFieldsCell(a);
+      rows.push(`<tr class="modified">${kindCell('modified')}<td>${escapeHtml(a.key)}</td><td>${cell}</td></tr>`);
+    }
     listTable = `<div class="diff-table-wrap" style="margin-top:12px">
       <table class="diff-table">
-        <thead><tr><th style="width:80px">類別</th><th>id</th></tr></thead>
+        <thead><tr><th style="width:80px">類別</th><th style="width:200px">id</th><th>變更欄位 (old → new)</th></tr></thead>
         <tbody>${rows.join('')}</tbody>
       </table>
     </div>`;
@@ -868,7 +1256,10 @@ function renderCountAndListDiff(title, oldCount, newCount, byId) {
   </div>`;
 }
 
-function renderCountTable(title, rows) {
+function renderCountTable(title, rows, opts) {
+  opts = opts || {};
+  const oldLabel = opts.oldLabel || 'Old';
+  const newLabel = opts.newLabel || 'New';
   const bodyRows = rows.map(r => {
     const delta = r.newV - r.oldV;
     return `<tr class="${delta === 0 ? '' : 'modified'}">
@@ -881,7 +1272,7 @@ function renderCountTable(title, rows) {
   return `<div class="diff-section">
     <h3>${escapeHtml(title)}</h3>
     <table class="diff-table">
-      <thead><tr><th>Metric</th><th class="num">Old</th><th class="num">New</th><th class="num">Δ</th></tr></thead>
+      <thead><tr><th>Metric</th><th class="num">${escapeHtml(oldLabel)}</th><th class="num">${escapeHtml(newLabel)}</th><th class="num">Δ</th></tr></thead>
       <tbody>${bodyRows}</tbody>
     </table>
   </div>`;
@@ -910,35 +1301,61 @@ function renderValueCell(raw, cls, primArr, side) {
   return `<td class="${cls}">${escapeHtml(raw)}</td>`;
 }
 
-function renderSettingsDiff(changes) {
+function renderSettingsDiff(changes, title) {
+  const heading = title || 'settings';
   const added    = changes.filter(c => c.kind === 'added').length;
   const removed  = changes.filter(c => c.kind === 'removed').length;
   const modified = changes.filter(c => c.kind === 'modified').length;
   const badge = `${countBadge('+ 新增 ' + added, added, 'added')}${countBadge('− 移除 ' + removed, removed, 'removed')}${countBadge('~ 變更 ' + modified, modified, 'modified')}`;
   if (changes.length === 0) {
     return `<div class="diff-section">
-      <h3>settings ${badge}</h3>
+      <h3>${escapeHtml(heading)} ${badge}</h3>
       <div class="diff-empty-note">沒有差異</div>
     </div>`;
   }
-  const rows = changes.map(c => {
-    const oldCell = renderValueCell(c.oldRaw, 'old', c.primArrDiff, 'old');
-    const newCell = renderValueCell(c.newRaw, 'new', c.primArrDiff, 'new');
-    return `<tr class="${c.kind}">
-      ${kindCell(c.kind)}
-      <td>${escapeHtml(c.key)}</td>
-      ${oldCell}
-      ${newCell}
-    </tr>`;
-  }).join('');
+
+  // Group by top-level key so deeply-nested settings (TSCSettings.foo.bar,
+  // sectors.5F.x, zones.5F.zone_1.color) collapse into one folder each.
+  const groups = new Map();
+  for (const c of changes) {
+    const top = String(c.key).split('.')[0] || '(root)';
+    if (!groups.has(top)) groups.set(top, []);
+    groups.get(top).push(c);
+  }
+
+  const sections = [];
+  for (const [top, items] of Array.from(groups.entries()).sort()) {
+    const a = items.filter(x => x.kind === 'added').length;
+    const r = items.filter(x => x.kind === 'removed').length;
+    const m = items.filter(x => x.kind === 'modified').length;
+    const groupBadge = `${countBadge('+' + a, a, 'added')}${countBadge('−' + r, r, 'removed')}${countBadge('~' + m, m, 'modified')}`;
+    const rows = items.map(c => {
+      const sub = c.key === top ? '(此鍵)' : c.key.slice(top.length + 1);
+      const oldCell = renderValueCell(c.oldRaw, 'old', c.primArrDiff, 'old');
+      const newCell = renderValueCell(c.newRaw, 'new', c.primArrDiff, 'new');
+      return `<tr class="${c.kind}">
+        ${kindCell(c.kind)}
+        <td class="mono" style="padding-left:16px">${escapeHtml(sub)}</td>
+        ${oldCell}
+        ${newCell}
+      </tr>`;
+    }).join('');
+    // Auto-open groups with only a few changes; collapse chatty ones.
+    const openAttr = items.length <= 6 ? ' open' : '';
+    sections.push(`<details class="settings-group"${openAttr}>
+      <summary><b>${escapeHtml(top)}</b> <span class="small">(${items.length} 個變更)</span> ${groupBadge}</summary>
+      <div class="diff-table-wrap" style="margin-top:6px">
+        <table class="diff-table">
+          <thead><tr><th style="width:80px">類別</th><th style="width:320px">Sub-Key</th><th>舊值</th><th>新值</th></tr></thead>
+          <tbody>${rows}</tbody>
+        </table>
+      </div>
+    </details>`);
+  }
+
   return `<div class="diff-section">
-    <h3>settings ${badge}</h3>
-    <div class="diff-table-wrap">
-      <table class="diff-table">
-        <thead><tr><th style="width:80px">類別</th><th style="width:320px">Setting Path</th><th>舊值</th><th>新值</th></tr></thead>
-        <tbody>${rows}</tbody>
-      </table>
-    </div>
+    <h3>${escapeHtml(heading)} ${badge}</h3>
+    ${sections.join('')}
   </div>`;
 }
 

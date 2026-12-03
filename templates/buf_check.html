@@ -1,0 +1,337 @@
+{% extends '_base.html' %}
+{% block title %}TSC TOOL — 內外 BUF 檢查{% endblock %}
+
+{% block extra_styles %}
+<style>
+  .rules { background: var(--bg-chip); border: 1px solid var(--border); padding: 12px 16px; font-size: 11.5pt; }
+  .rules table { border-collapse: collapse; margin-top: 6px; font-size: 11pt; }
+  .rules td, .rules th { padding: 3px 10px; }
+  .rules th { color: var(--text-dim); text-transform: uppercase; letter-spacing: 0.06em; font-size: 10pt; }
+
+  .upload-zone { border: 1px dashed var(--border-input); padding: 24px 20px; text-align: center;
+                 color: var(--text-dim); transition: border-color .15s, background .15s; }
+  .upload-zone.drag { border-color: var(--accent); background: var(--bg-chip); color: var(--text); }
+
+  .totals { display: grid; grid-template-columns: repeat(4, 1fr); gap: 0; border: 1px solid var(--border); margin: 16px 0; }
+  .totals .t { padding: 14px 18px; border-right: 1px solid var(--border); }
+  .totals .t:last-child { border-right: 0; }
+  .totals .t .label { font-size: 10pt; color: var(--text-dim); letter-spacing: 0.08em; text-transform: uppercase; }
+  .totals .t .value { font: 600 24pt var(--font-heading); margin-top: 4px; }
+  .totals .t.err .value { color: var(--warn); }
+  .totals .t.warn .value { color: var(--warning); }
+
+  .filter-bar { display: flex; gap: 16px; align-items: center; margin: 10px 0 6px; flex-wrap: wrap; font-size: 11pt; }
+  .filter-bar label { margin: 0; }
+
+  .block { border: 1px solid var(--border); margin: 14px 0; }
+  .block-head { padding: 10px 14px; background: var(--bg-chip); border-bottom: 1px solid var(--border);
+                display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 10px; }
+  .block-head .ident { font: 600 13pt var(--font-heading); }
+  .block-head .meta { font-family: var(--font-mono); font-size: 10.5pt; color: var(--text-dim); }
+  .block-head .counts { font-family: var(--font-mono); font-size: 10.5pt; }
+  .block-head .counts .n-err { color: var(--warn); font-weight: 700; }
+  .block-head .counts .n-warn { color: var(--warning); font-weight: 700; }
+  .block-head .counts .n-ok { color: var(--ok); }
+
+  table.acts { width: 100%; border-collapse: collapse; font-family: var(--font-mono); font-size: 10.5pt; }
+  table.acts th { background: var(--bg); color: var(--text-dim); text-align: left; padding: 6px 10px;
+                  font-weight: 600; font-size: 9.5pt; letter-spacing: 0.06em; border-bottom: 1px solid var(--text); }
+  table.acts td { padding: 5px 10px; border-bottom: 1px solid var(--border); vertical-align: top; }
+  table.acts tr.row-err td { background: #f8e6e2; }
+  table.acts tr.row-err td:first-child { box-shadow: inset 3px 0 0 var(--warn); }
+  table.acts tr.row-warn td { background: #f6efd9; }
+  table.acts tr.row-warn td:first-child { box-shadow: inset 3px 0 0 var(--warning); }
+  table.acts tr.hidden { display: none; }
+  table.acts .buf-chip { display: inline-block; padding: 1px 7px; margin-right: 4px; border: 1px solid var(--border); font-size: 10pt; }
+  table.acts .buf-chip.inside { background: var(--bg-chip); color: var(--accent-ink); border-color: var(--accent); }
+  table.acts .buf-chip.outside { background: #e7e7ea; color: var(--text-dim); }
+  table.acts .atype { font-weight: 700; }
+  table.acts .atype.ACQUIRE { color: var(--ok); }
+  table.acts .atype.DEPOSIT { color: var(--accent-ink); }
+  table.acts .atype.SHIFT { color: var(--text-dim); }
+  table.acts .carriers { color: var(--text); }
+  table.acts .reason { color: var(--warn); font-family: var(--font-body); font-size: 11pt; }
+  table.acts .reason.warn { color: var(--warning); }
+
+  .bufmap { font-family: var(--font-mono); font-size: 9.5pt; color: var(--text-dim); white-space: nowrap; }
+  .bufmap b { color: var(--text); font-weight: 600; }
+  .bufmap .filled { color: var(--warn); font-weight: 700; }
+
+  .per-file { font-size: 11pt; }
+  .per-file .f { padding: 6px 10px; border-bottom: 1px dotted var(--border); display: flex; justify-content: space-between; }
+  .per-file .f .fname { font-family: var(--font-mono); font-size: 10.5pt; }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="page-hero">
+  <div class="breadcrumb"><span class="no">05</span>ACTION LOGGER</div>
+  <div class="hero-row">
+    <h1>內外 BUF 衝突檢查</h1>
+    <span class="page-slug">/buf-check</span>
+  </div>
+  <p class="hero-desc">
+    從 <code>action_logger.log*</code> 讀出 <code>print_actions</code> 區塊,依下列規則模擬 BUF 狀態,找出內側被外側擋住的 ACQUIRE / DEPOSIT。
+  </p>
+</div>
+
+<div class="card">
+  <h2>規則</h2>
+  <div class="rules">
+    <table>
+      <tr><th>範圍</th><th>正手點 (非反手)</th><th>反手點</th></tr>
+      <tr><td><b>MG501 ~ MG504</b></td><td>奇數 BUF = 內 / 偶數 BUF = 外</td><td>奇數 BUF = 外 / 偶數 BUF = 內</td></tr>
+      <tr><td><b>MG505 ~ MG509</b></td><td>偶數 BUF = 內 / 奇數 BUF = 外</td><td>奇數 BUF = 內 / 偶數 BUF = 外</td></tr>
+    </table>
+    <div style="margin-top:8px">
+      反手點目前: <code>2600_Plus_R</code> (ports <code>E0174990_UL</code>, <code>E0174990_UU</code>) / <code>2600_Plus_L</code> (ports <code>E0174990_LL</code>, <code>E0174990_LU</code>)。
+    </div>
+    <div style="margin-top:4px">
+      存取順序: <b>內側</b> 必須先確認外側 BUF 已空,否則外側料盒會擋住;外側永遠可存取。<br>
+      雙 cargo (僅 MG505~MG509): 配對必須是 BUF1+BUF2 / BUF3+BUF4 / BUF5+BUF6 / BUF7+BUF8。
+    </div>
+  </div>
+</div>
+
+<div class="card">
+  <h2>Step 1. 取得 action_logger log</h2>
+  <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px">
+    <div class="upload-zone" id="dropZone">
+      <strong style="color:var(--accent-ink);display:block;margin-bottom:6px">檔案上傳</strong>
+      <div style="font-size:11pt;color:var(--text-dim);margin-bottom:10px">
+        接受 <code>action_logger.log</code> 或 <code>action_logger.log.YYYY-MM-DD</code> (可多檔)
+      </div>
+      <input type="file" id="fileInput" multiple>
+      <div id="pickedInfo" class="small"></div>
+    </div>
+    <div style="padding:20px;border:1px solid var(--border);background:transparent">
+      <strong style="display:block;margin-bottom:6px">或使用共享 session</strong>
+      <div style="font-size:11pt;color:var(--text-dim);margin-bottom:10px">
+        先到 <a href="/logs">/logs</a> 上傳,然後這裡勾選,所有 action_logger.log* 一起分析。
+      </div>
+      <label><input type="checkbox" id="useSession"> 讀取 /logs session 內的 action_logger.log*</label>
+      <div style="margin-top:8px;font-size:11pt;color:var(--text-dim)">Origin:
+        <label><input type="radio" name="origin" value=""   checked> 全部</label>
+        <label><input type="radio" name="origin" value="site"> 現場</label>
+        <label><input type="radio" name="origin" value="local"> 本地</label>
+      </div>
+    </div>
+  </div>
+  <div class="row" style="margin-top:14px">
+    <button id="runBtn">執行檢查</button>
+    <span id="runStatus" class="small" style="margin-left:10px;color:var(--text-dim)"></span>
+  </div>
+</div>
+
+<div id="resultsCard" class="card" style="display:none">
+  <h2>Step 2. 結果</h2>
+  <div id="warnings" class="small warn"></div>
+  <div class="totals" id="totals"></div>
+
+  <div id="perFile" class="per-file" style="margin-bottom:8px"></div>
+
+  <div class="filter-bar">
+    <label><input type="checkbox" id="fltErr" checked> 顯示衝突 (error)</label>
+    <label><input type="checkbox" id="fltWarn" checked> 顯示警告 (warn)</label>
+    <label><input type="checkbox" id="fltOk"> 顯示所有動作 (含 OK)</label>
+    <label>MG: <select id="fltMg"><option value="">全部</option></select></label>
+    <span class="small" id="fltCount" style="margin-left:auto;color:var(--text-dim)"></span>
+  </div>
+
+  <div id="blocks"></div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function () {
+  var $ = function (id) { return document.getElementById(id); };
+  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+
+  var picked = [];
+  $('fileInput').addEventListener('change', e => {
+    picked = Array.from(e.target.files || []);
+    $('pickedInfo').textContent = picked.length ? ('已選 ' + picked.length + ' 檔') : '';
+  });
+  var dz = $('dropZone');
+  dz.addEventListener('dragover', e => { e.preventDefault(); dz.classList.add('drag'); });
+  dz.addEventListener('dragleave', () => dz.classList.remove('drag'));
+  dz.addEventListener('drop', e => {
+    e.preventDefault(); dz.classList.remove('drag');
+    picked = Array.from(e.dataTransfer.files || []);
+    $('pickedInfo').textContent = picked.length ? ('已選 ' + picked.length + ' 檔') : '';
+    $('fileInput').value = '';
+  });
+
+  // Last response, so filters can re-render without re-fetching
+  var lastData = null;
+
+  function sidePair(bufsBefore) {
+    var out = [];
+    for (var i = 1; i <= 8; i++) {
+      var k = String(i);
+      var v = bufsBefore[k];
+      var filled = (v !== null && v !== undefined);
+      out.push('<span class="' + (filled ? 'filled' : '') + '">BUF' + (i < 10 ? '0' + i : i) + (filled ? '[' + esc(v) + ']' : '[-]') + '</span>');
+    }
+    return out.join(' ');
+  }
+
+  function cargosHtml(r) {
+    return r.cargos.map(function (c) {
+      var side = c.buf ? (r.buf_sides[String(c.buf)] || '') : '';
+      var bufTxt = c.buf ? ('BUF' + (c.buf < 10 ? '0' + c.buf : c.buf)) : '';
+      var chip = c.buf ? '<span class="buf-chip ' + side + '">' + bufTxt + (side ? ' · ' + side : '') + '</span>' : '';
+      return chip + '<span class="carriers">' + esc(c.carrier || '') + '</span>';
+    }).join('<br>');
+  }
+
+  function reasonHtml(r) {
+    if (!r.conflicts || !r.conflicts.length) return '';
+    return r.conflicts.map(function (c) {
+      return '<div class="reason ' + (c.severity === 'warn' ? 'warn' : '') + '">' + esc(c.msg) + '</div>';
+    }).join('');
+  }
+
+  function hasSeverity(r, sev) {
+    return r.conflicts && r.conflicts.some(function (c) { return c.severity === sev; });
+  }
+
+  function render() {
+    if (!lastData) return;
+    var showErr = $('fltErr').checked;
+    var showWarn = $('fltWarn').checked;
+    var showOk = $('fltOk').checked;
+    var mgFlt = $('fltMg').value;
+
+    var host = $('blocks');
+    var displayed = 0;
+    var html = '';
+    lastData.blocks.forEach(function (b) {
+      if (mgFlt && b.mg !== mgFlt) return;
+      var filtered = b.records.filter(function (r) {
+        var e = hasSeverity(r, 'error');
+        var w = hasSeverity(r, 'warn');
+        var ok = !e && !w;
+        if (e && showErr) return true;
+        if (w && showWarn) return true;
+        if (ok && showOk) return true;
+        return false;
+      });
+      if (!filtered.length) return;
+      displayed += filtered.length;
+      var nErr = b.records.filter(r => hasSeverity(r, 'error')).length;
+      var nWarn = b.records.filter(r => hasSeverity(r, 'warn')).length;
+      var countsHtml =
+        (nErr ? '<span class="n-err">' + nErr + ' 衝突</span>' : '<span class="n-ok">0 衝突</span>') +
+        ' · ' +
+        (nWarn ? '<span class="n-warn">' + nWarn + ' 警告</span>' : '<span>0 警告</span>') +
+        ' · ' + b.records.length + ' 動作';
+      html +=
+        '<div class="block">' +
+          '<div class="block-head">' +
+            '<span class="ident">' + esc(b.mg || '?') + '</span>' +
+            '<span class="meta">' + esc(b.ts || '') + ' · ' + esc(b.file) +
+              (b.usable_bufs && b.usable_bufs.length < 8 ? ' · usable: ' + b.usable_bufs.map(function (x) { return 'BUF' + (x < 10 ? '0' + x : x); }).join(',') : '') +
+            '</span>' +
+            '<span class="counts">' + countsHtml + '</span>' +
+          '</div>' +
+          '<table class="acts"><thead><tr>' +
+            '<th style="width:48px">#</th>' +
+            '<th style="width:80px">動作</th>' +
+            '<th>Port / Point</th>' +
+            '<th>Cargo / BUF</th>' +
+            '<th>衝突 / 狀態前</th>' +
+          '</tr></thead><tbody>';
+      filtered.forEach(function (r) {
+        var cls = '';
+        if (hasSeverity(r, 'error')) cls = 'row-err';
+        else if (hasSeverity(r, 'warn')) cls = 'row-warn';
+        var portLine =
+          esc(r.port) + (r.shift_to ? ' → ' + esc(r.shift_to) : '') +
+          '<br><span style="color:var(--text-dim)">' + esc(r.point) + (r.is_reverse ? ' <span style="color:var(--accent-ink);font-weight:600">(反手)</span>' : '') + '</span>';
+        var reasonCell = reasonHtml(r) ||
+          '<span class="bufmap">' + sidePair(r.bufs_before) + '</span>';
+        html +=
+          '<tr class="' + cls + '">' +
+            '<td>' + r.step + '</td>' +
+            '<td class="atype ' + esc(r.type) + '">' + esc(r.type) + '</td>' +
+            '<td>' + portLine + '</td>' +
+            '<td>' + cargosHtml(r) + '</td>' +
+            '<td>' + reasonCell + '</td>' +
+          '</tr>';
+      });
+      html += '</tbody></table></div>';
+    });
+    host.innerHTML = html || '<div class="small">無符合條件的資料</div>';
+    $('fltCount').textContent = '顯示 ' + displayed + ' 筆動作';
+  }
+
+  function renderTotals(d) {
+    var t = d.totals || {};
+    $('totals').innerHTML =
+      '<div class="t"><div class="label">檔案</div><div class="value">' + (t.files || 0) + '</div></div>' +
+      '<div class="t"><div class="label">規劃區塊</div><div class="value">' + (t.blocks || 0) + '</div></div>' +
+      '<div class="t err"><div class="label">衝突 (ERROR)</div><div class="value">' + (t.errors || 0) + '</div></div>' +
+      '<div class="t warn"><div class="label">警告 (WARN)</div><div class="value">' + (t.warnings || 0) + '</div></div>';
+
+    $('perFile').innerHTML = (d.files || []).map(function (f) {
+      return '<div class="f">' +
+        '<span class="fname">' + esc(f.name) + ' <span style="color:var(--text-dim)">[' + esc(f.origin) + ']</span></span>' +
+        '<span>' + f.blocks + ' blocks · ' +
+          '<span style="color:var(--warn)">' + f.errors + ' err</span> · ' +
+          '<span style="color:var(--warning)">' + f.warnings + ' warn</span>' +
+        '</span>' +
+      '</div>';
+    }).join('');
+
+    var mgs = Array.from(new Set((d.blocks || []).map(b => b.mg).filter(Boolean))).sort();
+    var sel = $('fltMg');
+    sel.innerHTML = '<option value="">全部</option>' + mgs.map(m => '<option value="' + esc(m) + '">' + esc(m) + '</option>').join('');
+
+    $('warnings').innerHTML = (d.warnings || []).map(w => '<div>' + esc(w) + '</div>').join('');
+  }
+
+  async function run() {
+    var useSession = $('useSession').checked;
+    var origin = (document.querySelector('input[name=origin]:checked') || {}).value || '';
+    var btn = $('runBtn'); var status = $('runStatus');
+    btn.disabled = true; status.textContent = '解析中…';
+    $('resultsCard').style.display = 'none';
+
+    try {
+      var r;
+      if (useSession) {
+        var qs = 'use_session=1' + (origin ? '&origin=' + encodeURIComponent(origin) : '');
+        r = await fetch('/api/buf-check/parse?' + qs, { method: 'POST' });
+      } else {
+        if (!picked.length) { alert('請先選 action_logger.log 檔案,或勾選使用 session'); btn.disabled = false; status.textContent = ''; return; }
+        var fd = new FormData();
+        for (var i = 0; i < picked.length; i++) fd.append('files', picked[i], picked[i].name);
+        r = await fetch('/api/buf-check/parse', { method: 'POST', body: fd });
+      }
+      var d = await r.json();
+      if (!r.ok) {
+        status.innerHTML = '<span style="color:var(--warn)">' + esc(d.error || ('HTTP ' + r.status)) + '</span>';
+        if (d.warnings) status.innerHTML += '<br>' + d.warnings.map(esc).join('<br>');
+        return;
+      }
+      lastData = d;
+      renderTotals(d);
+      render();
+      $('resultsCard').style.display = '';
+      status.textContent = '完成 · ' + (d.totals.blocks || 0) + ' 區塊 · ' + (d.totals.errors || 0) + ' 衝突';
+    } catch (e) {
+      status.innerHTML = '<span style="color:var(--warn)">失敗: ' + esc(e.message) + '</span>';
+    } finally {
+      btn.disabled = false;
+    }
+  }
+
+  $('runBtn').addEventListener('click', run);
+  ['fltErr', 'fltWarn', 'fltOk', 'fltMg'].forEach(function (id) {
+    $(id).addEventListener('change', render);
+  });
+})();
+</script>
+{% endblock %}

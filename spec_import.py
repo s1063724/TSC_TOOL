@@ -120,17 +120,49 @@ def match_field_header(line):
     return (None, False)
 
 
-def parse_enum_values(text):
-    """Extract enum values from text like '0:Idle, 1:Working, 2:Pause'
-    or a single line like '0: Idle' or 'P: Positive'."""
+_ENUM_KEY_SKIP = {"data", "byte", "e.g", "eg", "note", "sw", "sp"}
+
+def _accept_enum(key, val):
+    """Filter out common false positives — field names, English words, examples."""
+    if not val or len(val) > 40 or val.lower().startswith("e.g"):
+        return False
+    if key.lower() in _ENUM_KEY_SKIP:
+        return False
+    if key.isalpha() and len(key) > 2:
+        return False
+    return True
+
+
+def parse_enum_values(text_or_lines):
+    """Extract enum values from either:
+      - a single string like '0:Idle, 1:Working, 2:Pause' (comma-separated), or
+      - a list of strings where each line is one enum like '0: Idle'.
+
+    When given a list, each line is parsed independently so multi-line enum
+    blocks (docx paragraph-per-value) don't get their values merged.
+    """
     values = {}
-    for m in re.finditer(
-        r"([A-Za-z0-9]{1,4})\s*[:=]\s*([^,;\n]+?)(?=,|;|\band\b|$)", text
-    ):
-        v = m.group(1)
-        d = m.group(2).strip().rstrip(".").strip()
-        if d and len(d) <= 40 and not d.lower().startswith("e.g"):
-            values[v] = d
+    if isinstance(text_or_lines, str):
+        lines = [text_or_lines]
+    else:
+        lines = list(text_or_lines)
+
+    for line in lines:
+        # A whole-line enum: "X: Y" or "X = Y" with no comma in the value
+        m = re.match(r"^\s*([A-Za-z0-9]{1,4})\s*[:=]\s*(.+?)\s*$", line)
+        if m and ',' not in m.group(2):
+            k, v = m.group(1), m.group(2).rstrip(".").strip()
+            if _accept_enum(k, v):
+                values[k] = v
+            continue
+        # Inline comma-separated enums: "0:Idle, 1:Working, 2:Pause"
+        for m in re.finditer(
+            r"([A-Za-z0-9]{1,4})\s*[:=]\s*([^,;\n]+?)(?=,|;|\band\b|$)", line
+        ):
+            k = m.group(1)
+            v = m.group(2).strip().rstrip(".").strip()
+            if _accept_enum(k, v):
+                values[k] = v
     return values
 
 
@@ -201,7 +233,7 @@ def parse_message_block(lines):
         if header is not None:
             if cur is not None:
                 cur["values"] = parse_enum_values(
-                    cur["label"] + " " + " ".join(cur.get("_extra", []))
+                    [cur["label"]] + cur.get("_extra", [])
                 )
                 cur.pop("_extra", None)
                 fields.append(cur)
@@ -230,6 +262,22 @@ def parse_message_block(lines):
 
     infer_missing_positions(fields)
 
+    # Some msgs (e.g. P29) put enum values directly under "Structure：N Bytes"
+    # without any '1 Byte = ...' header line, so nothing gets picked up.
+    # If we ended with no fields but the structure declares a fixed byte
+    # count and the body has content, synthesize a single field covering
+    # the whole payload with all enums merged.
+    if not fields and body:
+        n = parse_structure_byte_count(structure)
+        if n:
+            body_text = " ".join(body).strip()
+            fields.append({
+                "start": 1,
+                "end": n,
+                "label": body_text[:200],
+                "values": parse_enum_values(body),
+            })
+
     return {
         "id": msg_id,
         "description": description,
@@ -238,6 +286,12 @@ def parse_message_block(lines):
         "raw_lines": body,
         "fields": fields,
     }
+
+
+def parse_structure_byte_count(structure):
+    """'1 Bytes' -> 1, '29 Bytes' -> 29, 'Header only' -> None."""
+    m = re.match(r"\s*(\d+)\s*Bytes?", structure or "", re.IGNORECASE)
+    return int(m.group(1)) if m else None
 
 
 def infer_missing_positions(fields):

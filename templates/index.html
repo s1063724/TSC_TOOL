@@ -2,38 +2,112 @@
 
 {% block title %}TSC TOOL — 派令產生{% endblock %}
 
-{% block head_scripts %}
-<script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
-{% endblock %}
-
 {% block extra_styles %}
 <style>
-.zone-row { display: flex; align-items: center; margin: 8px 0; flex-wrap: wrap; gap: 10px; }
-  .zone-chip { display: inline-block; background: var(--bg-chip); color: #b8d4f5; padding: 4px 12px; border-radius: 4px; font-size: 13pt; min-width: 260px; }
-  .log { font-family: Menlo, Consolas, monospace; font-size: 11pt; background: var(--code-bg); color: var(--code-text); padding: 12px; border-radius: 4px; max-height: 320px; overflow: auto; white-space: pre; border: 1px solid var(--border); }
-  .tabs { display: flex; gap: 6px; margin: 18px 0 -1px; border-bottom: 1px solid var(--border); }
-  .tab-btn { background: var(--bg); color: var(--text-dim); border: 1px solid var(--border); border-bottom: 0; border-radius: 6px 6px 0 0; padding: 10px 26px; cursor: pointer; font-size: 13pt; font-weight: 500; }
-  .tab-btn.active { background: var(--bg-card); color: var(--accent); position: relative; top: 1px; }
-  .tab-btn:hover:not(.active) { color: var(--text); background: var(--bg-input); }
-  .manual-picker { display: flex; gap: 16px; margin: 12px 0; }
-  .picker-col { flex: 1; min-width: 0; }
-  .picker-col h3 { font-size: 14pt; margin: 6px 0 10px; color: var(--text-heading); font-weight: 600; }
-  .picker-col .eq-sel-row { margin: 8px 0; display: flex; align-items: center; gap: 8px; }
-  .picker-col .eq-sel-row select { flex: 1; min-width: 0; font-size: 14pt; }
-  .picker-col input[type=text].search { width: 100%; box-sizing: border-box; margin-top: 8px; font-size: 13pt; }
-  .port-tree { max-height: 320px; overflow: auto; border: 1px solid var(--border-input); border-radius: 4px; background: var(--bg-input); padding: 8px; margin-top: 8px; }
-  .port-item { padding: 6px 14px; cursor: pointer; font-family: Menlo, Consolas, monospace; font-size: 13pt; border-radius: 3px; margin: 2px 0; color: var(--code-text); }
-  .port-item:hover { background: var(--bg-chip); }
-  .port-item.picked { background: var(--accent); color: #fff; font-weight: 600; }
-  .port-hint { padding: 20px; text-align: center; color: var(--text-dim); font-style: italic; font-size: 12pt; }
-  .picked-label { color: var(--accent); font-family: Menlo, Consolas, monospace; font-size: 13pt; margin-left: 8px; }
-  .picked-label.empty { color: var(--text-dim); font-style: italic; font-family: inherit; }
-  #pairTable { width: 100%; border-collapse: collapse; font-size: 13pt; }
-  #pairTable th { text-align: left; padding: 10px 14px; background: var(--bg-input); position: sticky; top: 0; color: var(--text-heading); font-weight: 600; font-size: 13pt; }
-  #pairTable td { padding: 8px 14px; border-bottom: 1px solid var(--border); }
-  #pairTable tbody tr:hover { background: var(--bg-input); }
-  .btn-sm { padding: 6px 14px; font-size: 11pt; }
+  /* Floor tabs */
+  .fl-tabs { display: flex; gap: 6px; margin: 12px 0 0; border-bottom: 1px solid var(--text); }
+  .fl-tab { padding: 10px 22px; background: transparent; color: var(--text-dim); border: 1px solid var(--border); border-bottom: 0; cursor: pointer; font: 600 13pt var(--font-heading); letter-spacing: 0.03em; }
+  .fl-tab + .fl-tab { border-left: 0; }
+  .fl-tab.active { background: var(--accent-deep); color: var(--bg); border-color: var(--accent-deep); }
+  .fl-tab:hover:not(.active) { color: var(--text); background: rgba(29,31,32,0.06); }
+
+  /* Map stage */
+  .map-stage { position: relative; margin: 0; background: #fafafa; border: 1px solid var(--border); overflow: auto; user-select: none; height: 70vh; min-height: 480px; }
+  .map-wrap { position: relative; display: inline-block; transform-origin: 0 0; }
+  .map-wrap img.bg { display: block; max-width: none; height: auto; }
+  .map-wrap .overlay { position: absolute; inset: 0; pointer-events: none; }
+  .map-wrap .overlay > * { pointer-events: auto; }
+
+  /* Dot (default compact view) */
+  .st-dot { position: absolute; transform: translate(-50%, -50%); width: 12px; height: 12px; border-radius: 50%; border: 2px solid #e07a5f; background: rgba(227, 241, 231, 0.92); cursor: pointer; transition: transform .1s, box-shadow .1s; z-index: 5; }
+  .st-dot:hover { transform: translate(-50%, -50%) scale(1.6); z-index: 100; box-shadow: 0 2px 8px rgba(0,0,0,0.25); }
+  .st-dot.rack { border-color: #416180; background: rgba(89,128,166,0.35); }
+  .st-dot.machine { border-color: #2f7a4a; background: rgba(47,122,74,0.3); }
+  .st-dot.ng { border-color: var(--warn); background: #f8e6e2; }
+  .st-dot.disabled { opacity: 0.3; background: #e7e7ea; border-color: #98989b; }
+
+  /* Label (shown when "顯示所有標籤" is on, or on hover) */
+  .st { position: absolute; transform: translate(-50%, calc(-50% - 14px)); background: rgba(227, 241, 231, 0.95); border: 1.5px solid #e07a5f; padding: 2px 6px; font: 500 9pt var(--font-mono); color: #1d1f20; cursor: pointer; white-space: nowrap; line-height: 1.2; text-align: center; box-shadow: 0 1px 2px rgba(0,0,0,0.1); z-index: 10; pointer-events: auto; }
+  .st:hover { z-index: 150; border-color: var(--accent-deep); box-shadow: 0 2px 8px rgba(0,0,0,0.25); }
+  .st .name { font-weight: 600; }
+  .st .sub { font-size: 8pt; color: var(--text-dim); display: block; }
+  .st.disabled { background: #e7e7ea; border-color: #98989b; opacity: 0.55; }
+  .st.ng { background: #f8e6e2; border-color: var(--warn); }
+  .st.ng.disabled { opacity: 0.4; }
+  .st.rack .name { color: #416180; }
+  .st.machine .name { color: #2f7a4a; }
+
+  /* Hover tooltip (shown next to dot in dot-only mode) */
+  .st-tip { position: absolute; transform: translate(10px, -50%); background: var(--accent-deep); color: var(--bg); padding: 6px 10px; font: 500 10pt var(--font-mono); white-space: nowrap; box-shadow: 0 4px 12px rgba(0,0,0,0.3); z-index: 200; pointer-events: none; line-height: 1.35; }
+  .st-tip .name { font-weight: 600; color: #94bce3; display: block; }
+  .st-tip .meta { color: #e7e7ea; font-size: 9.5pt; }
+  .st-tip .ports { color: #b5d9fd; font-size: 9pt; margin-top: 2px; }
+
+  /* Zoom controls */
+  .map-tools { display: flex; gap: 10px; align-items: center; padding: 8px 14px; background: var(--bg-chip); border: 1px solid var(--border); border-bottom: 0; font: 11pt var(--font-mono); color: var(--text-dim); flex-wrap: wrap; }
+  .map-tools label { font-size: 11pt; margin: 0; cursor: pointer; }
+  .map-tools .zoom-level { min-width: 48px; display: inline-block; text-align: right; }
+  .map-tools button { padding: 3px 10px; font-size: 11pt; min-width: 32px; }
+
+  /* Legend */
+  .legend { display: flex; gap: 18px; align-items: center; padding: 10px 14px; background: var(--bg-chip); border: 1px solid var(--border); border-top: 0; font: 11pt var(--font-mono); color: var(--text-dim); flex-wrap: wrap; }
+  .legend .dot { display: inline-block; width: 10px; height: 10px; border: 2px solid currentColor; margin-right: 6px; vertical-align: 2px; background: rgba(227,241,231,0.92); }
+  .legend .dot.rack { color: #416180; }
+  .legend .dot.machine { color: #2f7a4a; }
+  .legend .dot.ng { color: var(--warn); background: #f8e6e2; }
+  .legend .dot.disabled { color: #98989b; background: #e7e7ea; }
+  .legend .toolbtn { margin-left: auto; }
+  .legend button { padding: 4px 12px; font: 500 10.5pt var(--font-heading); margin-left: 6px; }
+
+  /* Enabled port list */
+  .enabled-grid { display: grid; grid-template-columns: 200px 110px 1fr 160px 90px; gap: 10px 14px; padding: 10px 14px; border-bottom: 1px solid var(--border); align-items: center; font: 11pt var(--font-mono); }
+  .enabled-grid.head { background: var(--bg-chip); font-weight: 600; color: var(--text-dim); font-size: 10pt; letter-spacing: 0.06em; text-transform: uppercase; }
+
+  /* Zone/CarrierType config table */
+  .zone-grid { display: grid; grid-template-columns: 56px 1fr 240px 120px 60px 60px 60px 110px 70px;
+               gap: 8px 10px; padding: 8px 14px; border-bottom: 1px solid var(--border);
+               align-items: center; font: 11pt var(--font-mono); }
+  .zone-grid.head { background: var(--bg-chip); font-weight: 600; color: var(--text-dim);
+                    font-size: 10pt; letter-spacing: 0.06em; text-transform: uppercase; }
+  .zone-grid select, .zone-grid input[type=text] { padding: 5px 8px; font: 11pt var(--font-mono);
+                                                    background: var(--bg); color: var(--text);
+                                                    border: 1px solid var(--border-input); border-radius: 0; width: 100%; }
+  .ct-hint { font: 10pt var(--font-mono); color: var(--text-dim); padding: 6px 14px; background: #fafafa; }
+  .ct-hint code { padding: 1px 5px; margin: 0 2px; }
+
+  /* Dispatch params grid */
+  .params-grid { display: grid; grid-template-columns: 180px 1fr; gap: 10px 16px;
+                 align-items: center; max-width: 760px; }
+  .params-grid label { font: 500 12pt var(--font-body); margin: 0; color: var(--text-dim); }
+  .params-grid input[type=text], .params-grid input[type=number] {
+    padding: 6px 10px; font: 11.5pt var(--font-mono); width: 100%; box-sizing: border-box;
+  }
+  .params-grid .inline { display: flex; align-items: center; gap: 10px; }
+  .params-grid .inline input { max-width: 160px; }
+  .params-grid .hint { color: var(--text-dim); font: 10.5pt var(--font-mono); }
+
+  /* CSV preview */
+  .csv-preview { font: 10.5pt var(--font-mono); background: #fafafa; color: var(--text);
+                 padding: 10px 14px; border: 1px solid var(--border); max-height: 320px;
+                 overflow: auto; white-space: pre; line-height: 1.5; }
+
+  .zone-badge { display: inline-block; padding: 1px 8px; font: 600 9.5pt var(--font-heading); letter-spacing: 0.04em; color: var(--bg); vertical-align: 1px; }
+  .zone-badge.rack { background: #416180; }
+  .zone-badge.machine { background: #2f7a4a; }
+  .zone-badge.other { background: #98989b; }
+
+  /* Summary stat boxes */
+  .stat-row { display: grid; grid-template-columns: repeat(6, 1fr); gap: 0; border: 1px solid var(--border); margin: 8px 0; }
+  .stat-row .box { padding: 14px 16px; border-right: 1px solid var(--border); box-shadow: inset 0 3px 0 var(--text); }
+  .stat-row .box:last-child { border-right: 0; }
+  .stat-row .box .lbl { font: 500 9.5pt var(--font-body); letter-spacing: 0.12em; text-transform: uppercase; color: var(--text-dim); }
+  .stat-row .box .val { font: 600 22pt var(--font-heading); color: var(--text); margin-top: 4px; font-variant-numeric: tabular-nums; }
+  .stat-row .box.rack { box-shadow: inset 0 3px 0 #416180; }
+  .stat-row .box.machine { box-shadow: inset 0 3px 0 #2f7a4a; }
+  .stat-row .box.ng { box-shadow: inset 0 3px 0 var(--warn); }
+
+  .import-row { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+  .import-row .hint { color: var(--text-dim); font-size: 11pt; }
 </style>
 {% endblock %}
 
@@ -44,1220 +118,1241 @@
     <h1>派令產生</h1>
     <span class="page-slug">/</span>
   </div>
-  <p class="hero-desc">依 Workstation xlsx 分池、同池 device 兩兩配對產生 Source → Dest 排列的 MCS 派令 CSV。xlsx 只在瀏覽器內處理,preset 存到 Linux 端 MariaDB。</p>
+  <p class="hero-desc">
+    匯入完整專案 → 看地圖上的 station → 點擊啟用/停用需要出派令的 port。
+    規則:同 CarrierType 的 port 兩兩配對;同 zone 僅<b>貨架↔機台</b>;MGZ 家族跨 zone 走 <b>sub-zone allow-list</b>(WB↔MGZ、OVEN↔OVEN1、OVEN↔OVEN2、OVEN 貨架↔WB/MGZ 機台、MANY 貨架↔WB/MGZ 機台);其他 zone 若勾「跨區可派」= 貨架↔機台;<code>NG</code> port 自動略過。
+  </p>
 </div>
 
 <div class="card">
-  <h2>Step 1. 上傳 Workstation xlsx</h2>
-  <input type="file" id="fileInput" accept=".xlsx,.xls">
-  <div id="fileInfo" class="small"></div>
-</div>
-
-<div class="tabs" id="modeTabs" style="display:none">
-  <button class="tab-btn active" data-tab="auto" type="button">自動兩兩配對</button>
-  <button class="tab-btn" data-tab="manual" type="button">手動選 Port</button>
-</div>
-
-<div class="card" id="poolConfig" style="display:none">
-  <h2>Step 2. Pool 分組 (同 Pool 內 device 兩兩配對)</h2>
-  <div class="small">相同 Pool 名稱的 Zone 會合併池;Carrier Type 用逗號分隔可循環套用 (例 <code>F08,F12,FOUP08,FOUP12</code>)。</div>
-  <div class="row">
-    <button type="button" id="exportPoolCSVBtn">匯出 CSV 設定</button>
-    <button type="button" id="importPoolCSVBtn">匯入 CSV 設定</button>
-    <input type="file" id="importPoolCSVFile" accept=".csv,text/csv" style="display:none">
-    <span id="poolCSVInfo" class="small" style="margin-left:10px"></span>
+  <h2>Step 1. 匯入專案</h2>
+  <p style="margin:4px 0 10px;color:var(--text-dim);font-size:11pt">
+    上傳整個 <code>project/</code> 資料夾內容(JSON + CSVs + 樓層 PNG),或打包成 .zip 一次上傳。檔案存在你的 session,2 週 TTL。
+  </p>
+  <div class="import-row">
+    <input type="file" id="importFile" multiple accept=".json,.csv,.png,.zip">
+    <button type="button" id="importBtn">匯入</button>
+    <button type="button" class="btn-secondary" id="clearBtn">清空</button>
+    <span class="hint" id="importStatus"></span>
   </div>
-  <div class="small">上傳 xlsx 後自動從 DB 套用上次的設定;匯入 CSV 後自動存回 DB (跨使用者共用)。</div>
-  <hr class="sep">
-  <div id="poolList"></div>
+  <div class="progress" id="progressWrap" style="display:none;margin-top:10px"><div class="bar" id="progressBar"></div></div>
 </div>
 
-<div class="card" id="manualMode" style="display:none">
-  <h2>手動選 Port 配對 (按 Equipment 分組)</h2>
-  <div class="small">左樹選 Source、右樹選 Dest,按「加入配對」累積成清單;Carrier Type 依 Source 所屬 Pool 決定 (Step 2)。</div>
-  <div class="manual-picker">
-    <div class="picker-col">
-      <h3>Source <span id="pickedSrcLabel" class="picked-label empty">未選</span></h3>
-      <div class="eq-sel-row">
-        <label style="margin:0">Equipment:</label>
-        <select id="srcEqSel"><option value="">-- 請先選 Equipment --</option></select>
-      </div>
-      <input type="text" class="search" id="srcSearch" placeholder="在此 Equipment 底下搜尋 Port...">
-      <div id="srcTree" class="port-tree"></div>
-    </div>
-    <div class="picker-col">
-      <h3>Dest <span id="pickedDstLabel" class="picked-label empty">未選</span></h3>
-      <div class="eq-sel-row">
-        <label style="margin:0">Equipment:</label>
-        <select id="dstEqSel"><option value="">-- 請先選 Equipment --</option></select>
-      </div>
-      <input type="text" class="search" id="dstSearch" placeholder="在此 Equipment 底下搜尋 Port...">
-      <div id="dstTree" class="port-tree"></div>
+<div class="card" id="mapCard" style="display:none">
+  <h2>Step 2. 樓層地圖 · 點擊 station 切換啟用/停用</h2>
+  <div id="projectMeta" style="font:11pt var(--font-mono);color:var(--text-dim);margin-bottom:8px"></div>
+  <div class="stat-row" id="statRow"></div>
+
+  <div class="fl-tabs" id="floorTabs"></div>
+  <div class="map-tools">
+    <label><input type="checkbox" id="showLabelsCb"> 顯示所有標籤</label>
+    <label><input type="checkbox" id="showChargeCb"> 包含 chargestation</label>
+    <span style="color:var(--text-dim)">|</span>
+    <span>縮放</span>
+    <button class="btn-secondary" type="button" id="zoomOutBtn">−</button>
+    <span class="zoom-level" id="zoomLevel">100%</span>
+    <button class="btn-secondary" type="button" id="zoomInBtn">+</button>
+    <button class="btn-secondary" type="button" id="zoomFitBtn">適應</button>
+    <button class="btn-secondary" type="button" id="zoom100Btn">1:1</button>
+    <span style="margin-left:auto">
+      <button class="btn-secondary" type="button" id="enableAllBtn">全部啟用</button>
+      <button class="btn-secondary" type="button" id="disableAllBtn">全部停用</button>
+      <button class="btn-secondary" type="button" id="resetBtn">重置</button>
+    </span>
+  </div>
+  <div class="map-stage" id="mapStage">
+    <div class="map-wrap" id="mapWrap">
+      <img id="mapBg" class="bg" alt="">
+      <div class="overlay" id="stationOverlay"></div>
     </div>
   </div>
-  <div class="row" style="display:flex; align-items:center; flex-wrap:wrap; gap:10px">
-    <label style="margin:0">CID 數: <input type="number" id="newPairCids" value="1" min="1" max="20" style="width:70px"></label>
-    <button id="addPairBtn" type="button" disabled>加入配對</button>
-    <button id="swapPickedBtn" type="button" class="btn-secondary" disabled>Source ⇄ Dest 對調</button>
-    <span id="pickHint" class="small" style="margin-left:6px">請先在左右樹中各選一個 Port</span>
+  <div class="legend">
+    <span><span class="dot rack"></span>貨架 (CRR/CST/MGZ/BBC)</span>
+    <span><span class="dot machine"></span>機台 (其他)</span>
+    <span><span class="dot ng"></span>NG port (自動略過)</span>
+    <span><span class="dot disabled"></span>停用</span>
+    <span style="color:var(--text-dim);margin-left:auto">預設顯示小點 → hover 看詳情、click 切換啟用</span>
   </div>
-  <hr class="sep">
-  <div class="row">
-    <label style="display:block; margin-bottom:6px"><b>快速貼上多筆配對</b> — 每行一組 <code>Source,Dest</code>(第一行可為表頭)。也支援 <code>Tab</code> 或空格分隔。</label>
-    <textarea id="pastePairs" rows="5" style="width:100%; box-sizing:border-box; font-family:Menlo,Consolas,monospace; font-size:11pt; padding:8px; background:var(--bg-input); color:var(--text); border:1px solid var(--border-input); border-radius:3px" placeholder="Source,Dest
-MGZ_07_001,E0174139_I1
-MGZ_07_001,E0174139_I2
-..."></textarea>
-    <div style="margin-top:8px">
-      <button id="pasteAddBtn" type="button">貼上加入</button>
-      <button id="clearPasteBtn" type="button" class="btn-secondary btn-sm">清空貼上區</button>
-      <span id="pasteInfo" class="small" style="margin-left:8px"></span>
+</div>
+
+<div class="card" id="zoneCard" style="display:none">
+  <h2>Step 3. Zone × CarrierType 設定</h2>
+  <p style="margin:4px 0 10px;color:var(--text-dim);font-size:11pt">
+    自動依 port name 關鍵字(CRR/CST/MGZ/MGZ_OVEN/MGZ_WB/BIB/TUBE)把 station 歸到 zone。
+    每個 zone 指定一個或多個 CarrierType(逗號分隔)→ 配對時 src/dst 的 type 須有交集,挑共用的一個產派令。
+    每個 zone 可指定「每筆 Carrier 數量」(min~max,留空用 Step 4 預設) — 以配對的「有效 zone」為準(MGZ 家族混合算父 MGZ)。
+    MGZ 家族跨 sub-zone 走寫死 allow-list:<b>WB↔MGZ</b>、<b>OVEN↔OVEN1</b>、<b>OVEN↔OVEN2</b>、<b>OVEN 貨架↔WB 機台</b>、<b>OVEN 貨架↔MGZ 機台</b>、<b>MANY 貨架↔WB/MGZ 機台</b>(其他組合預設不配對)。
+    「跨區可派」= 這個 zone 的<b>貨架</b>可以派給其他家族 zone 的機台(非 MGZ 家族才要勾)。
+  </p>
+  <div style="display:flex;gap:8px;align-items:center;margin-bottom:8px;font-size:11pt">
+    <span style="color:var(--text-dim)">「產生」欄:只勾選的 zone 會出派令(沒勾的 zone 的 port 完全不參與配對,含跨區)。</span>
+    <span style="margin-left:auto">
+      <button class="btn-secondary" type="button" id="zoneGenAllBtn">全選</button>
+      <button class="btn-secondary" type="button" id="zoneGenNoneBtn">全不選</button>
+      <span id="zoneGenCount" style="font:11pt var(--font-mono);color:var(--text-dim);margin-left:6px"></span>
+    </span>
+  </div>
+  <div class="zone-grid head">
+    <div style="text-align:center">產生</div>
+    <div>Zone</div>
+    <div>Carrier Type(逗號分隔可多選)</div>
+    <div style="text-align:center">Carrier 數 (min~max)</div>
+    <div style="text-align:right">St</div>
+    <div style="text-align:right">貨架</div>
+    <div style="text-align:right">機台</div>
+    <div style="text-align:center">跨區可派</div>
+    <div style="text-align:center">2800</div>
+  </div>
+  <div id="zoneList"></div>
+  <div class="ct-hint" id="ctCandidates"></div>
+</div>
+
+<div class="card" id="paramsCard" style="display:none">
+  <h2>Step 4. 派令參數</h2>
+  <div class="params-grid">
+    <label>派令總數</label>
+    <div class="inline"><input type="number" id="pTotal" value="100" min="1" max="100000">
+      <span class="hint">目標產生筆數,實際若配對組合不夠會少於此值</span></div>
+
+    <label>Batch size</label>
+    <div class="inline"><input type="number" id="pBatch" value="10" min="1" max="500">
+      <span class="hint">每 N 筆共用同一個 Trigger Time</span></div>
+
+    <label>Batch 間隔 (秒)</label>
+    <div class="inline">
+      <input type="number" id="pIntervalMin" value="30" min="0" style="max-width:90px"> ~
+      <input type="number" id="pIntervalMax" value="60" min="0" style="max-width:90px">
+      <span class="hint">每個 batch 之間隨機間隔</span>
+    </div>
+
+    <label>Trigger Time 起點</label>
+    <div class="inline"><input type="text" id="pTriggerStart" value="00:00:00" style="max-width:140px">
+      <span class="hint">HH:MM:SS 格式</span></div>
+
+    <label>CarrierID 起點</label>
+    <div class="inline"><input type="text" id="pCarrierID" value="GY000001" style="max-width:140px">
+      <span class="hint">自動遞增,保留字母前綴 + 原位數</span></div>
+
+    <label>Carrier 數量(預設)</label>
+    <div class="inline">
+      <input type="number" id="pCarrierMin" value="1" min="1" max="20" style="max-width:90px"> ~
+      <input type="number" id="pCarrierMax" value="1" min="1" max="20" style="max-width:90px">
+      <span class="hint">預設值;Step 3 內 zone 有自己設定會<b>優先</b>覆蓋。多 carrier 用 <code>|</code> 分隔</span>
+    </div>
+
+    <label>Group / Lot ID / Lot Num</label>
+    <div class="inline">
+      <input type="text" id="pGroup" value="1" style="max-width:80px">
+      <input type="text" id="pLotID" value="LOT001" style="max-width:120px">
+      <input type="text" id="pLotNum" value="1" style="max-width:80px">
+    </div>
+
+    <label>Priority / Replace / Back</label>
+    <div class="inline">
+      <input type="text" id="pPriority" value="1" style="max-width:80px">
+      <input type="text" id="pReplace" value="0" style="max-width:80px">
+      <input type="text" id="pBack" value="0" style="max-width:80px">
+    </div>
+
+    <label>Execute Time</label>
+    <div class="inline"><input type="text" id="pExec" value="0" style="max-width:140px">
+      <span class="hint">CSV 內 Execute Time 欄固定值</span></div>
+
+    <label>隨機種子</label>
+    <div class="inline"><input type="number" id="pSeed" value="0" style="max-width:120px">
+      <span class="hint">0 = 每次都隨機;非 0 = 可重現</span></div>
+
+    <label>樓層範圍</label>
+    <div class="inline">
+      <label style="margin:0"><input type="radio" name="pFloorMode" value="all" checked> 所有樓層 (各樓獨立,不跨樓)</label>
+      <label style="margin:0;margin-left:14px"><input type="radio" name="pFloorMode" value="current"> 只產生目前顯示樓層 (<span id="pFloorCurrent">1F</span>)</label>
     </div>
   </div>
-  <hr class="sep">
-  <div class="row" style="display:flex; align-items:center; flex-wrap:wrap; gap:10px">
-    <h3 style="margin:0; font-size:14pt; color:var(--text-heading)">已加入 <span id="pairCount">0</span> 筆配對</h3>
-    <button id="clearPairsBtn" type="button" class="btn-secondary btn-sm">清空</button>
-    <button id="exportPairsBtn" type="button" class="btn-secondary btn-sm">匯出配對 CSV</button>
-    <button id="importPairsBtn" type="button" class="btn-secondary btn-sm">匯入配對 CSV</button>
-    <input type="file" id="importPairsFile" accept=".csv,text/csv" style="display:none">
-    <span style="margin-left:12px">全部設為 <input type="number" id="bulkCids" value="1" min="1" max="20" style="width:70px"> 個 CID <button id="applyBulkCidsBtn" type="button" class="btn-secondary btn-sm">套用</button></span>
-    <span id="pairInfo" class="small" style="margin-left:6px"></span>
-  </div>
-  <div style="max-height:320px; overflow:auto; border:1px solid var(--border); border-radius:4px; margin-top:8px">
-    <table id="pairTable">
-      <thead><tr><th>#</th><th>Source</th><th>Dest</th><th>Carrier Type</th><th>CID 數</th><th></th></tr></thead>
-      <tbody id="pairBody"><tr><td colspan="6" style="text-align:center; padding:20px; color:var(--text-dim)">清單是空的</td></tr></tbody>
-    </table>
-  </div>
-  <div class="row" style="margin-top:14px">
-    <button id="genManualBtnInline" type="button">產生手動配對 CSV</button>
-    <span id="manualGenInfo" class="small" style="margin-left:10px"></span>
-  </div>
 </div>
 
-<div class="card" id="ruleConfig" style="display:none">
-  <h2>Step 3. 派令規則 &amp; 欄位</h2>
-  <div class="row">
-    <label>模式混合機率 (%):</label>
-    <label>Simple (A→B): <input type="number" id="wSimple" value="20" min="0" max="100" style="width:70px"></label>
-    <label>Swap (A→B,B→A): <input type="number" id="wSwap" value="50" min="0" max="100" style="width:70px"></label>
-    <label>Chain (A→B,B→C): <input type="number" id="wChain" value="30" min="0" max="100" style="width:70px"></label>
-    <span class="small" style="margin-left:8px">會自動歸一化,不需剛好加到 100</span>
+<div class="card" id="generateCard" style="display:none">
+  <h2>Step 5. 產生派令 CSV</h2>
+  <div class="row" style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:10px">
+    <b>目標 UI 版本:</b>
+    <label style="margin:0"><input type="radio" name="pUiVer" value="agvc" checked> 新版 agvc (14 欄,含 Group)</label>
+    <label style="margin:0"><input type="radio" name="pUiVer" value="uimgmt"> 舊版 UI_Mgmt (13 欄,無 Group)</label>
   </div>
-  <div class="row">
-    <label>每批筆數: <input type="number" id="batchSize" value="10" min="1" style="width:70px"></label>
-    <label>批間隔 (分): 隨機 <input type="number" id="minInterval" value="2" min="0" style="width:60px"> ~ <input type="number" id="maxInterval" value="5" min="0" style="width:60px"></label>
-    <label><input type="checkbox" id="wrapTime" checked> 小時 mod 24 wrap</label>
+  <div class="row" style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">
+    <button type="button" id="genBtn">產生 + 預覽</button>
+    <button type="button" class="btn-secondary" id="downloadBtn" disabled>下載 CSV</button>
+    <span id="genStatus" style="font:11pt var(--font-mono);color:var(--text-dim)"></span>
   </div>
-  <hr class="sep">
-  <div class="row">
-    <label>Group: <input type="text" id="fGroup" value="*" style="width:60px"></label>
-    <label>CarrierID 起始: <input type="text" id="fCarrierID" value="GY000001" style="width:130px"> (自動遞增)</label>
-    <label>Lot ID: <input type="text" id="fLotID" value=" " style="width:60px"></label>
-    <label>Lot Num: <input type="text" id="fLotNum" value="0" style="width:50px"></label>
-  </div>
-  <div class="row">
-    <label>Priority: <input type="text" id="fPriority" value="0" style="width:50px"></label>
-    <label>Replace: <input type="text" id="fReplace" value="0" style="width:50px"></label>
-    <label>Back: <input type="text" id="fBack" value="*" style="width:50px"></label>
-    <label>Execute Time: <input type="text" id="fExecTime" value="0" style="width:50px"></label>
-  </div>
-  <div class="small">CSV 的 BackCarrierID 與 Back Carrier Type 欄位固定留空。多 carrier 派令的所有 CarrierID 用 <code>|</code> 分隔合併到 CarrierID 欄位。</div>
-  <hr class="sep">
-  <div class="row">
-    <label style="display:block">排除 Device (逗號分隔,支援 * 萬用字元) — 存到後端 DB 供所有人共用,離開輸入框自動儲存:<br>
-      <input type="text" id="excludeDevices" value="MGZ_NG_PORT_02,MGZ_NG_PORT_03,MGZ_NG_PORT_04,CST_NG_PORT_02" style="width:100%; box-sizing:border-box">
-    </label>
-    <span id="excludeInfo" class="small"></span>
-  </div>
-  <div class="row">
-    <label>每個 zone 產生筆數 (0=枚舉全部 pair,>0=隨機抽樣): <input type="number" id="maxRows" value="50" min="0" style="width:100px"></label>
-    <label>每個 device 最多當幾次 Source (只在 =0 全枚舉時生效): <input type="number" id="maxSrcTimes" value="0" style="width:60px"></label>
-    <label><input type="checkbox" id="perZoneFile" checked> 每 zone 一檔 (打包 ZIP)</label>
-    <label>輸出檔名: <input type="text" id="outName" value="dispatch.csv" style="width:180px"></label>
-  </div>
-  <div class="small">建議先用 50 筆/zone 試 (MCS 一次吞不下太多)。Source 從 zone 內隨機抽,Dest 從同 pool 抽。要跑滿測試才設 0。</div>
+  <div id="genBreakdown" style="margin:12px 0;font:11pt var(--font-mono);color:var(--text-dim)"></div>
+  <div class="csv-preview" id="csvPreview" style="display:none"></div>
 </div>
 
-<div class="card" id="generate" style="display:none">
-  <h2>Step 4. 產生 &amp; 下載</h2>
-  <button id="genBtn">產生並下載 CSV</button>
-  <button id="genManualBtn" style="display:none">產生手動配對 CSV</button>
-  <div id="stats" class="small"></div>
-  <div id="previewWrap" style="display:none">
-    <div class="small" style="margin-top:8px">預覽 (前 10 筆):</div>
-    <div id="preview" class="log"></div>
+<div class="card" id="enabledCard" style="display:none">
+  <h2>已啟用的 Port 清單 <span id="enabledCount" style="font:500 12pt var(--font-mono);color:var(--text-dim);margin-left:10px"></span></h2>
+  <p style="margin:4px 0 10px;color:var(--text-dim);font-size:11pt">
+    產生派令會以此清單為輸入。<code>NG</code> port 已自動排除。
+  </p>
+  <div class="enabled-grid head">
+    <div>Port Name</div><div>分類</div><div>Station</div><div>Zone</div><div style="text-align:right">Floor</div>
   </div>
+  <div id="enabledList" style="max-height:500px;overflow:auto"></div>
 </div>
 {% endblock %}
 
 {% block scripts %}
 <script>
-let devicesByZone = {};
-let equipmentDevices = {};      // Equipment_ID → [Device_ID]
-let deviceToEquipment = {};     // Device_ID → Equipment_ID
-let deviceToZoneMap = {};       // Device_ID → Zone_ID
-let manualPairs = [];
-let pickedSrc = null;
-let pickedDst = null;
+(function () {
+  var $ = function (id) { return document.getElementById(id); };
+  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+  function fmtBytes(n) {
+    if (n < 1024) return n + ' B';
+    if (n < 1048576) return (n/1024).toFixed(1) + ' KB';
+    return (n/1048576).toFixed(1) + ' MB';
+  }
 
-document.getElementById('fileInput').addEventListener('change', handleFile);
-document.getElementById('genBtn').addEventListener('click', generate);
+  var _project = null;       // parsed project data
+  var _currentFloor = 0;
+  var _enabledIds = new Set();   // Set of station IDs (persisted in localStorage)
+  var _showAllLabels = false;
+  var _showCharge = false;
+  var _zoom = 1.0;
+  var _tipEl = null;         // hover tooltip element
+  var _zoneConfig = {};      // zone_name → {carrier_type, cross_zone_allowed}
+  var _lastCsv = null;       // last generated CSV blob + name
 
-function naturalSort(a, b) {
-  return String(a).localeCompare(String(b), undefined, { numeric: true, sensitivity: 'base' });
-}
-
-function isEnabledCell(v) {
-  return v === true || v === 1 || v === '1' ||
-         (typeof v === 'string' && v.trim().toUpperCase() === 'TRUE');
-}
-
-function handleFile(e) {
-  const file = e.target.files[0];
-  if (!file) return;
-  const reader = new FileReader();
-  reader.onload = (evt) => {
+  function storageKey() {
+    if (!_project) return null;
+    return 'tsc_dispatch_enabled:' + (_project.projectName || _project.filename || 'default');
+  }
+  function loadEnabledFromStorage() {
+    var k = storageKey(); if (!k) return false;
     try {
-      const data = new Uint8Array(evt.target.result);
-      const wb = XLSX.read(data, { type: 'array' });
-      const ws = wb.Sheets[wb.SheetNames[0]];
-      const rows = XLSX.utils.sheet_to_json(ws, { defval: null });
-
-      devicesByZone = {};
-      equipmentDevices = {};
-      deviceToEquipment = {};
-      deviceToZoneMap = {};
-      let totalEnabled = 0;
-      for (const r of rows) {
-        if (!isEnabledCell(r['Enabled'])) continue;
-        const did = r['Device_ID'];
-        const zid = r['Zone_ID'];
-        if (!did || !zid) continue;
-        const eid = String(r['Equipment_ID'] || '(未指定)');
-        const didStr = String(did);
-        if (!devicesByZone[zid]) devicesByZone[zid] = [];
-        devicesByZone[zid].push(didStr);
-        if (!equipmentDevices[eid]) equipmentDevices[eid] = [];
-        equipmentDevices[eid].push(didStr);
-        deviceToEquipment[didStr] = eid;
-        deviceToZoneMap[didStr] = zid;
-        totalEnabled++;
-      }
-
-      const zoneCount = Object.keys(devicesByZone).length;
-      const eqCount = Object.keys(equipmentDevices).length;
-      document.getElementById('fileInfo').innerHTML =
-        `讀取 <b>${rows.length}</b> 筆,Enabled=<b>${totalEnabled}</b>,分 <b>${zoneCount}</b> 個 Zone / <b>${eqCount}</b> 個 Equipment (檔案 <code>${file.name}</code>)`;
-
-      renderPoolConfig();
-      pickedSrc = null; pickedDst = null;
-      manualPairs = [];
-      renderPortTrees();
-      renderPairList();
-      document.getElementById('modeTabs').style.display = 'flex';
-      document.getElementById('poolConfig').style.display = 'block';
-      document.getElementById('ruleConfig').style.display = 'block';
-      document.getElementById('generate').style.display = 'block';
-      loadPoolConfigFromDB({ silentIfEmpty: true });
-    } catch (err) {
-      document.getElementById('fileInfo').innerHTML =
-        `<span class="warn">解析失敗:${err.message}</span>`;
-    }
-  };
-  reader.readAsArrayBuffer(file);
-}
-
-function renderPoolConfig() {
-  const zones = Object.keys(devicesByZone).sort(naturalSort);
-  const el = document.getElementById('poolList');
-  el.innerHTML = '';
-  for (const z of zones) {
-    let poolName, carrierType, maxCarriers;
-    if (z === 'zone_5F_AMR_MGZ') {
-      poolName = 'MGZ_POOL';
-      carrierType = 'MAG1';
-      maxCarriers = 2;
-    } else if (z.includes('MGZ')) {
-      poolName = 'MGZ_POOL';
-      carrierType = 'MAG1';
-      maxCarriers = 1;
-    } else if (z.includes('CST')) {
-      poolName = 'CST_POOL';
-      carrierType = 'F08,F12,FOUP08,FOUP12';
-      maxCarriers = 1;
-    } else {
-      poolName = z;
-      carrierType = 'C12';
-      maxCarriers = 1;
-    }
-    const row = document.createElement('div');
-    row.className = 'zone-row';
-    row.innerHTML =
-      `<span class="zone-chip">${z} (${devicesByZone[z].length})</span>` +
-      `<label>Pool: <input type="text" data-zone="${z}" data-field="pool" value="${poolName}" style="width:170px"></label>` +
-      `<label>Carrier Type: <input type="text" data-zone="${z}" data-field="ctype" value="${carrierType}" style="width:300px"></label>` +
-      `<label>Max Carriers: <input type="number" data-zone="${z}" data-field="maxcarriers" value="${maxCarriers}" min="1" style="width:70px"></label>`;
-    el.appendChild(row);
+      var raw = localStorage.getItem(k);
+      if (!raw) return false;
+      var data = JSON.parse(raw);
+      // Legacy format: plain array of enabled IDs (no record of known IDs)
+      if (Array.isArray(data)) { _enabledIds = new Set(data); return true; }
+      if (!data || !Array.isArray(data.enabled)) return false;
+      _enabledIds = new Set(data.enabled);
+      // Stations added since the last save (e.g. re-imported newer project
+      // with the same name) default to enabled, like a fresh import.
+      var known = new Set(data.known || []);
+      (_project.stations || []).forEach(s => {
+        if (!known.has(s.id) && !s.all_ng) _enabledIds.add(s.id);
+      });
+      return true;
+    } catch (e) { return false; }
   }
-}
+  function saveEnabledToStorage() {
+    var k = storageKey(); if (!k) return;
+    try {
+      localStorage.setItem(k, JSON.stringify({
+        enabled: Array.from(_enabledIds),
+        known: (_project.stations || []).map(s => s.id),
+      }));
+    } catch (e) {}
+  }
+  function defaultEnabled() {
+    // By default enable every station that isn't fully-NG
+    _enabledIds = new Set();
+    (_project.stations || []).forEach(s => {
+      if (!s.all_ng) _enabledIds.add(s.id);
+    });
+  }
 
-function buildExcludeMatcher(text) {
-  const patterns = (text || '').split(',').map(s => s.trim()).filter(s => s);
-  if (patterns.length === 0) return () => false;
-  const regexes = patterns.map(p => {
-    const escaped = p.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*');
-    return new RegExp('^' + escaped + '$');
+  // --- Step 1: import ---
+  $('importBtn').addEventListener('click', doImport);
+  $('clearBtn').addEventListener('click', () => {
+    if (!confirm('清空目前匯入的專案?(本機 toggle 設定會重設)')) return;
+    fetch('/api/dispatch/project/clear', { method: 'POST' })
+      .then(() => {
+        var k = storageKey();
+        if (k) { try { localStorage.removeItem(k); } catch (e) {} }
+        _project = null;
+        $('mapCard').style.display = 'none';
+        $('enabledCard').style.display = 'none';
+        $('importStatus').textContent = '已清空';
+      });
   });
-  return (id) => regexes.some(r => r.test(id));
-}
 
-function collectPools(isExcluded) {
-  const pools = {};
-  const deviceMaxCarriers = {};
-  for (const z of Object.keys(devicesByZone)) {
-    const poolInput = document.querySelector(`input[data-zone="${CSS.escape(z)}"][data-field="pool"]`);
-    const ctypeInput = document.querySelector(`input[data-zone="${CSS.escape(z)}"][data-field="ctype"]`);
-    const mcInput = document.querySelector(`input[data-zone="${CSS.escape(z)}"][data-field="maxcarriers"]`);
-    const pool = poolInput.value.trim() || z;
-    const ctypes = ctypeInput.value.split(',').map(s => s.trim()).filter(s => s);
-    const maxCarriers = mcInput ? parseInt(mcInput.value) || 1 : 1;
-    if (!pools[pool]) pools[pool] = { devices: [], carrierTypes: ctypes };
-    else if (ctypes.length && pools[pool].carrierTypes.length === 0) pools[pool].carrierTypes = ctypes;
-    for (const d of devicesByZone[z]) {
-      if (isExcluded(d)) continue;
-      pools[pool].devices.push(d);
-      deviceMaxCarriers[d] = maxCarriers;
-    }
-  }
-  return { pools, deviceMaxCarriers };
-}
+  function doImport() {
+    var files = $('importFile').files;
+    if (!files || !files.length) { alert('請先選檔案(多檔或 .zip)'); return; }
+    var fd = new FormData();
+    for (var i = 0; i < files.length; i++) fd.append('files', files[i], files[i].name);
+    var wrap = $('progressWrap'), bar = $('progressBar');
+    wrap.style.display = 'block'; bar.style.width = '10%';
+    $('importStatus').textContent = '上傳中…';
+    $('importBtn').disabled = true;
 
-function fmtTimeFromMinutes(totalMin, wrap) {
-  let h = Math.floor(totalMin / 60);
-  const m = totalMin % 60;
-  if (wrap) h = h % 24;
-  return String(h).padStart(2, '0') + ':' + String(m).padStart(2, '0') + ':00';
-}
-
-function randInt(min, max) {
-  return min + Math.floor(Math.random() * (max - min + 1));
-}
-
-function buildDispatchPairsSampled(pools, weights, rowsPerZone) {
-  const deviceToZone = {};
-  for (const [z, devs] of Object.entries(devicesByZone)) {
-    for (const d of devs) deviceToZone[d] = z;
-  }
-  const zoneInfo = {};
-  for (const [poolName, info] of Object.entries(pools)) {
-    if (info.devices.length < 2) continue;
-    for (const d of info.devices) {
-      const z = deviceToZone[d];
-      if (!z) continue;
-      if (!zoneInfo[z]) zoneInfo[z] = { poolName, sourceDevs: [], poolDevs: info.devices };
-      zoneInfo[z].sourceDevs.push(d);
-    }
-  }
-
-  const total = weights.simple + weights.swap + weights.chain;
-  if (total <= 0) return [];
-  const thSimple = weights.simple / total;
-  const thSwap = (weights.simple + weights.swap) / total;
-
-  const out = [];
-  const modeCount = { simple: 0, swap: 0, chain: 0 };
-
-  for (const [z, zi] of Object.entries(zoneInfo)) {
-    if (zi.sourceDevs.length === 0 || zi.poolDevs.length < 2) continue;
-    let rowsInZone = 0;
-    let safety = 0;
-    const maxSafety = rowsPerZone * 200 + 500;
-    while (rowsInZone < rowsPerZone && safety < maxSafety) {
-      safety++;
-      const src = zi.sourceDevs[Math.floor(Math.random() * zi.sourceDevs.length)];
-      let dst, tries = 0;
-      do {
-        dst = zi.poolDevs[Math.floor(Math.random() * zi.poolDevs.length)];
-        tries++;
-      } while (dst === src && tries < 20);
-      if (dst === src) continue;
-
-      const remaining = rowsPerZone - rowsInZone;
-      const r = remaining < 2 ? 0 : Math.random(); // force simple if only 1 slot left
-
-      if (r < thSimple) {
-        out.push({ src, dst, pool: zi.poolName, zone: z, mode: 'simple' });
-        modeCount.simple++;
-        rowsInZone++;
-      } else if (r < thSwap) {
-        out.push({ src, dst, pool: zi.poolName, zone: z, mode: 'swap' });
-        out.push({ src: dst, dst: src, pool: zi.poolName, zone: z, mode: 'swap' });
-        modeCount.swap++;
-        rowsInZone += 2;
-      } else if (zi.poolDevs.length >= 3) {
-        let k, tries2 = 0;
-        do {
-          k = zi.poolDevs[Math.floor(Math.random() * zi.poolDevs.length)];
-          tries2++;
-        } while ((k === src || k === dst) && tries2 < 20);
-        if (k === src || k === dst) continue;
-        out.push({ src, dst, pool: zi.poolName, zone: z, mode: 'chain' });
-        out.push({ src: dst, dst: k, pool: zi.poolName, zone: z, mode: 'chain' });
-        modeCount.chain++;
-        rowsInZone += 2;
-      } else {
-        out.push({ src, dst, pool: zi.poolName, zone: z, mode: 'simple' });
-        modeCount.simple++;
-        rowsInZone++;
-      }
-    }
-  }
-  out._modeCount = modeCount;
-  return out;
-}
-
-function buildDispatchPairs(pools, weights, maxSrcTimes) {
-  const total = weights.simple + weights.swap + weights.chain;
-  if (total <= 0) return [];
-  const thSimple = weights.simple / total;
-  const thSwap = (weights.simple + weights.swap) / total;
-
-  const deviceToZone = {};
-  for (const [z, devs] of Object.entries(devicesByZone)) {
-    for (const d of devs) deviceToZone[d] = z;
-  }
-
-  const out = [];
-  const modeCount = { simple: 0, swap: 0, chain: 0 };
-  for (const [poolName, info] of Object.entries(pools)) {
-    const devices = info.devices;
-    if (devices.length < 2) continue;
-    for (let i = 0; i < devices.length; i++) {
-      let srcCount = 0;
-      const zone = deviceToZone[devices[i]] || poolName;
-      for (let j = 0; j < devices.length; j++) {
-        if (i === j) continue;
-        if (maxSrcTimes > 0 && srcCount >= maxSrcTimes) break;
-        const r = Math.random();
-        if (r < thSimple) {
-          out.push({ src: devices[i], dst: devices[j], pool: poolName, zone, mode: 'simple' });
-          modeCount.simple++;
-        } else if (r < thSwap) {
-          out.push({ src: devices[i], dst: devices[j], pool: poolName, zone, mode: 'swap' });
-          out.push({ src: devices[j], dst: devices[i], pool: poolName, zone, mode: 'swap' });
-          modeCount.swap++;
-        } else if (devices.length >= 3) {
-          let k;
-          do { k = Math.floor(Math.random() * devices.length); } while (k === i || k === j);
-          out.push({ src: devices[i], dst: devices[j], pool: poolName, zone, mode: 'chain' });
-          out.push({ src: devices[j], dst: devices[k], pool: poolName, zone, mode: 'chain' });
-          modeCount.chain++;
-        } else {
-          out.push({ src: devices[i], dst: devices[j], pool: poolName, zone, mode: 'simple' });
-          modeCount.simple++;
+    var xhr = new XMLHttpRequest();
+    xhr.open('POST', '/api/dispatch/project/import');
+    xhr.upload.onprogress = e => {
+      if (e.lengthComputable) bar.style.width = (10 + 80 * e.loaded / e.total).toFixed(1) + '%';
+    };
+    xhr.onload = () => {
+      bar.style.width = '100%';
+      setTimeout(() => { wrap.style.display = 'none'; bar.style.width = '0'; }, 400);
+      $('importBtn').disabled = false;
+      try {
+        var d = JSON.parse(xhr.responseText);
+        if (xhr.status !== 200 || !d.ok) {
+          $('importStatus').innerHTML = '<span style="color:var(--warn)">✗ ' + esc(d.error || ('HTTP ' + xhr.status)) + '</span>';
+          return;
         }
-        srcCount++;
+        var warnHtml = (d.warnings && d.warnings.length)
+          ? '<br><span style="color:var(--warn)">' + d.warnings.map(esc).join('<br>') + '</span>'
+          : '';
+        $('importStatus').innerHTML = '✔ 存檔 ' + d.saved_files.length + ' 檔' +
+          (d.project_json ? ' · 專案 JSON: ' + esc(d.project_json) : '') + warnHtml;
+        if (d.project_json) loadProject();
+      } catch (e) {
+        $('importStatus').textContent = '✗ parse 失敗: ' + e.message;
       }
+    };
+    xhr.onerror = () => {
+      wrap.style.display = 'none';
+      $('importBtn').disabled = false;
+      $('importStatus').textContent = '✗ 網路錯誤';
+    };
+    xhr.send(fd);
+  }
+
+  // --- Step 2: show project ---
+  function loadProject() {
+    fetch('/api/dispatch/project').then(r => r.json().then(d => ({status: r.status, body: d})))
+      .then(({status, body}) => {
+        if (status !== 200) {
+          $('importStatus').innerHTML = '<span style="color:var(--warn)">✗ 讀取專案失敗: ' + esc(body.error || status) + '</span>';
+          $('mapCard').style.display = 'none';
+          $('enabledCard').style.display = 'none';
+          return;
+        }
+        _project = body;
+        if (!loadEnabledFromStorage()) defaultEnabled();
+        saveEnabledToStorage();
+        renderProject();
+      });
+  }
+
+  function renderProject() {
+    $('mapCard').style.display = '';
+    $('zoneCard').style.display = '';
+    $('paramsCard').style.display = '';
+    $('generateCard').style.display = '';
+    $('enabledCard').style.display = '';
+    loadZoneConfig();
+    renderZoneTable();
+    var p = _project;
+    $('projectMeta').innerHTML =
+      '專案: <b>' + esc(p.projectName) + '</b>  ·  ' +
+      p.floors.length + ' 樓層  ·  ' +
+      p.counts.stations + ' station  ·  ' +
+      p.counts.total_ports + ' port  ·  ' +
+      'CarrierType 候選: <code>' + esc((p.carrier_type_prefixes || []).join(', ')) + '</code>';
+
+    // Stat boxes
+    $('statRow').innerHTML =
+      box('', 'Stations', p.counts.stations, '') +
+      box('rack', '貨架 (rack)', p.counts.rack, 'CRR/CST/MGZ/BBC 字首') +
+      box('machine', '機台 (machine)', p.counts.machine, '其他字首') +
+      box('ng', 'NG station', p.counts.ng_stations, '全部 port 為 NG') +
+      box('', '總 port 數', p.counts.total_ports, '') +
+      box('', '目前啟用', _enabledIds.size, '點地圖切換');
+
+    // Floor tabs
+    $('floorTabs').innerHTML = p.floors.map((f, i) => {
+      var n = p.stations.filter(s => s.floor === f.z).length;
+      return '<button type="button" class="fl-tab' + (i === _currentFloor ? ' active' : '') + '" data-z="' + f.z + '">' +
+        esc(f.label) + ' (z: ' + f.z + ')  ·  ' + n + ' st</button>';
+    }).join('');
+    $('floorTabs').querySelectorAll('button').forEach(b => {
+      b.addEventListener('click', () => {
+        _currentFloor = parseInt(b.dataset.z, 10);
+        renderMap();
+      });
+    });
+
+    renderMap();
+    renderEnabledList();
+  }
+
+  function box(cls, lbl, val, sub) {
+    return '<div class="box ' + cls + '"><div class="lbl">' + esc(lbl) + '</div>' +
+      '<div class="val">' + (typeof val === 'number' ? val.toLocaleString() : esc(val)) + '</div>' +
+      '<div class="sub" style="font:500 10pt var(--font-body);color:var(--text-dim);margin-top:2px">' + esc(sub || '') + '</div></div>';
+  }
+
+  function renderMap() {
+    var p = _project;
+    var floor = p.floors[_currentFloor];
+    if (!floor) return;
+    $('mapBg').src = floor.url || '';
+    $('mapBg').alt = floor.label;
+    var curLbl = $('pFloorCurrent'); if (curLbl) curLbl.textContent = floor.label;
+    // Once image loads, compute scale and draw stations
+    $('mapBg').onload = () => {
+      // Default to "fit" zoom on first load, then preserve on floor switch
+      if (_zoom === 1.0 && !$('mapBg').dataset.zoomInit) {
+        $('mapBg').dataset.zoomInit = '1';
+        fitZoom();
+      }
+      applyZoom();
+      drawOverlay();
+    };
+    if ($('mapBg').complete && $('mapBg').naturalWidth > 0) {
+      applyZoom();
+      drawOverlay();
     }
-  }
-  out._modeCount = modeCount;
-  return out;
-}
-
-function incrementCID(base, offset) {
-  const m = String(base).match(/^(.*?)(\d+)$/);
-  if (!m) return base + offset;
-  const prefix = m[1];
-  const startNum = parseInt(m[2]);
-  const width = m[2].length;
-  const next = startNum + offset;
-  return prefix + String(next).padStart(width, '0');
-}
-
-function generate() {
-  const btn = document.getElementById('genBtn');
-  btn.disabled = true;
-  btn.textContent = '產生中...';
-  document.getElementById('stats').textContent = '';
-
-  setTimeout(() => {
-    try {
-      doGenerate();
-    } catch (err) {
-      document.getElementById('stats').innerHTML = `<span class="warn">錯誤:${err.message}</span>`;
-    } finally {
-      btn.disabled = false;
-      btn.textContent = '產生並下載 CSV';
-    }
-  }, 30);
-}
-
-function doGenerate() {
-  const isExcluded = buildExcludeMatcher(document.getElementById('excludeDevices').value);
-  const { pools, deviceMaxCarriers } = collectPools(isExcluded);
-  const weights = {
-    simple: Math.max(0, parseInt(document.getElementById('wSimple').value) || 0),
-    swap:   Math.max(0, parseInt(document.getElementById('wSwap').value)   || 0),
-    chain:  Math.max(0, parseInt(document.getElementById('wChain').value)  || 0),
-  };
-  if (weights.simple + weights.swap + weights.chain === 0) {
-    throw new Error('三個 mode 權重都是 0,至少要有一個 > 0');
-  }
-  const batchSize = Math.max(1, parseInt(document.getElementById('batchSize').value) || 10);
-  const minInterval = Math.max(0, parseInt(document.getElementById('minInterval').value) || 2);
-  const maxIntervalRaw = parseInt(document.getElementById('maxInterval').value);
-  const maxInterval = Math.max(minInterval, isNaN(maxIntervalRaw) ? 5 : maxIntervalRaw);
-  const wrap = document.getElementById('wrapTime').checked;
-  const maxRows = parseInt(document.getElementById('maxRows').value) || 0;
-  const maxSrcTimes = parseInt(document.getElementById('maxSrcTimes').value) || 0;
-  const outName = document.getElementById('outName').value || 'dispatch.csv';
-
-  const f = {
-    Group: document.getElementById('fGroup').value,
-    CID: document.getElementById('fCarrierID').value,
-    LotID: document.getElementById('fLotID').value,
-    LotNum: document.getElementById('fLotNum').value,
-    Priority: document.getElementById('fPriority').value,
-    Replace: document.getElementById('fReplace').value,
-    Back: document.getElementById('fBack').value,
-    ExecTime: document.getElementById('fExecTime').value,
-  };
-
-  const perZoneFile = document.getElementById('perZoneFile').checked;
-
-  const dispatchPairs = maxRows > 0
-    ? buildDispatchPairsSampled(pools, weights, maxRows)
-    : buildDispatchPairs(pools, weights, maxSrcTimes);
-  const modeCount = dispatchPairs._modeCount || { simple: 0, swap: 0, chain: 0 };
-
-  let cidCounter = 0;
-  const nextCID = () => {
-    const c = incrementCID(f.CID, cidCounter);
-    cidCounter++;
-    return c;
-  };
-
-  const globalMultiCounts = {};
-
-  function buildCsvForPairs(pairs) {
-    const numB = Math.ceil(pairs.length / batchSize);
-    const cumT = [0];
-    for (let b = 1; b < numB; b++) cumT.push(cumT[b - 1] + randInt(minInterval, maxInterval));
-    const parts = ['Group,Trigger Time,CarrierID,Lot ID,Lot Num,Carrier Type,Source,Dest,Priority,Replace,Back,BackCarrierID,Back Carrier Type,Execute Time'];
-    for (let idx = 0; idx < pairs.length; idx++) {
-      const p = pairs[idx];
-      const info = pools[p.pool];
-      const ctypes = info.carrierTypes.length ? info.carrierTypes : ['C12'];
-      const ct = ctypes[idx % ctypes.length];
-      const time = fmtTimeFromMinutes(cumT[Math.floor(idx / batchSize)], wrap);
-
-      const srcMax = Math.max(1, deviceMaxCarriers[p.src] || 1);
-      const k = randInt(1, srcMax);
-      globalMultiCounts[k] = (globalMultiCounts[k] || 0) + 1;
-      const cids = [];
-      for (let n = 0; n < k; n++) cids.push(nextCID());
-      const cidField = cids.join('|');
-
-      parts.push([
-        f.Group, time, cidField, f.LotID, f.LotNum, ct,
-        p.src, p.dst,
-        f.Priority, f.Replace, f.Back,
-        ' ', ' ', f.ExecTime,
-      ].join(','));
-    }
-    return { csv: parts.join('\n') + '\n', numBatches: numB, previewLines: parts.slice(0, 6) };
+    document.querySelectorAll('.fl-tab').forEach(b => {
+      b.classList.toggle('active', parseInt(b.dataset.z, 10) === _currentFloor);
+    });
   }
 
-  const totalRows = dispatchPairs.length;
-  const modePct = (n) => (modeCount.simple + modeCount.swap + modeCount.chain)
-    ? ((n * 100) / (modeCount.simple + modeCount.swap + modeCount.chain)).toFixed(0) + '%'
-    : '0%';
-
-  if (!perZoneFile) {
-    const { csv, numBatches, previewLines } = buildCsvForPairs(dispatchPairs);
-    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url; a.download = outName;
-    document.body.appendChild(a); a.click(); document.body.removeChild(a);
-    URL.revokeObjectURL(url);
-    const sizeMB = (csv.length / 1024 / 1024).toFixed(2);
-    const multiSummary = Object.keys(globalMultiCounts).sort((a, b) => a - b)
-      .map(k => `${k}c×${globalMultiCounts[k]}`).join(', ');
-    document.getElementById('stats').innerHTML =
-      `已產生 <b>${totalRows}</b> 筆 / ${numBatches} 批。Mode: Simple ${modeCount.simple}(${modePct(modeCount.simple)}), Swap ${modeCount.swap}(${modePct(modeCount.swap)}), Chain ${modeCount.chain}(${modePct(modeCount.chain)})。Carriers: ${multiSummary}。檔案 <b>${sizeMB} MB</b>,已下載 <code>${outName}</code>`;
-    document.getElementById('previewWrap').style.display = 'block';
-    document.getElementById('preview').textContent = previewLines.join('\n');
-    return;
+  function applyZoom() {
+    var floor = _project && _project.floors[_currentFloor];
+    if (!floor) return;
+    var natW = floor.width || $('mapBg').naturalWidth || 1;
+    var natH = floor.height || $('mapBg').naturalHeight || 1;
+    // Image shown at natural pixels; wrap transform does the zoom
+    $('mapBg').style.width = natW + 'px';
+    $('mapBg').style.height = natH + 'px';
+    $('stationOverlay').style.width = natW + 'px';
+    $('stationOverlay').style.height = natH + 'px';
+    $('mapWrap').style.transform = 'scale(' + _zoom + ')';
+    $('mapWrap').style.width = (natW * _zoom) + 'px';
+    $('mapWrap').style.height = (natH * _zoom) + 'px';
+    $('zoomLevel').textContent = Math.round(_zoom * 100) + '%';
   }
 
-  // Per-zone mode: split by zone, build ZIP
-  const pairsByZone = {};
-  for (const p of dispatchPairs) {
-    const z = p.zone || 'unknown';
-    if (!pairsByZone[z]) pairsByZone[z] = [];
-    pairsByZone[z].push(p);
+  function fitZoom() {
+    var floor = _project && _project.floors[_currentFloor];
+    if (!floor) return;
+    var stage = $('mapStage');
+    var sw = stage.clientWidth - 4;    // some padding
+    var sh = Math.max(500, stage.clientHeight - 4);
+    var natW = floor.width || 1;
+    var natH = floor.height || 1;
+    _zoom = Math.min(sw / natW, sh / natH, 2.0);
+    if (_zoom < 0.2) _zoom = 0.2;
+    applyZoom();
   }
 
-  const zip = new JSZip();
-  const zoneStats = [];
-  const previewLines = [];
-  let firstZone = true;
-  for (const z of Object.keys(pairsByZone).sort(naturalSort)) {
-    const { csv, numBatches, previewLines: pl } = buildCsvForPairs(pairsByZone[z]);
-    const fname = `dispatch_${z}.csv`;
-    zip.file(fname, csv);
-    zoneStats.push(`${z}: ${pairsByZone[z].length}筆 / ${numBatches}批`);
-    if (firstZone) {
-      previewLines.push(`=== ${fname} (前 5 筆) ===`);
-      previewLines.push(...pl);
-      firstZone = false;
-    }
+  function drawOverlay() {
+    var p = _project;
+    var floor = p.floors[_currentFloor];
+    if (!floor) return;
+    var overlay = $('stationOverlay');
+    var stations = p.stations.filter(s => s.floor === floor.z);
+    if (!_showCharge) stations = stations.filter(s => s.type !== 'chargestation');
+
+    overlay.innerHTML = stations.map(s => {
+      if (s.x == null || s.y == null) return '';
+      var left = s.x.toFixed(1) + 'px';
+      var top  = s.y.toFixed(1) + 'px';
+      var dotCls = ['st-dot', s.rack_hint === 'rack' ? 'rack' : (s.rack_hint === 'machine' ? 'machine' : '')];
+      if (s.all_ng) dotCls.push('ng');
+      if (!_enabledIds.has(s.id)) dotCls.push('disabled');
+
+      var html = '<div class="' + dotCls.filter(Boolean).join(' ') + '" style="left:' + left + ';top:' + top + '" data-id="' + esc(s.id) + '" data-x="' + s.x + '" data-y="' + s.y + '"></div>';
+
+      // Optionally add the full label too
+      if (_showAllLabels) {
+        var cls = ['st', s.rack_hint === 'rack' ? 'rack' : (s.rack_hint === 'machine' ? 'machine' : '')];
+        if (s.all_ng) cls.push('ng');
+        if (!_enabledIds.has(s.id)) cls.push('disabled');
+        var displayName = s.ports.length === 1 ? s.ports[0].name : (s.stationname || s.id);
+        var sub = s.ports.length > 1 ? (s.ports.length + 'p') : '';
+        html += '<div class="' + cls.filter(Boolean).join(' ') + '" style="left:' + left + ';top:' + top + '" data-id="' + esc(s.id) + '">' +
+          '<span class="name">' + esc(displayName) + '</span>' +
+          (sub ? '<span class="sub">' + esc(sub) + '</span>' : '') +
+        '</div>';
+      }
+      return html;
+    }).join('');
+
+    // Click toggle (fires on both dot and label if labels showing)
+    overlay.querySelectorAll('[data-id]').forEach(el => {
+      el.addEventListener('click', (e) => {
+        e.stopPropagation();
+        toggleStation(el.dataset.id);
+      });
+    });
+
+    // Hover tooltip for dots
+    overlay.querySelectorAll('.st-dot').forEach(el => {
+      el.addEventListener('mouseenter', (e) => showTip(el));
+      el.addEventListener('mouseleave', hideTip);
+    });
   }
 
-  const zipName = (outName.replace(/\.csv$/i, '') || 'dispatch') + '_by_zone.zip';
-  zip.generateAsync({ type: 'blob' }).then(blob => {
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url; a.download = zipName;
-    document.body.appendChild(a); a.click(); document.body.removeChild(a);
-    URL.revokeObjectURL(url);
-    const sizeMB = (blob.size / 1024 / 1024).toFixed(2);
-    const multiSummary = Object.keys(globalMultiCounts).sort((a, b) => a - b)
-      .map(k => `${k}c×${globalMultiCounts[k]}`).join(', ');
-    document.getElementById('stats').innerHTML =
-      `已產生 <b>${totalRows}</b> 筆,分 ${Object.keys(pairsByZone).length} 個 zone 檔。<br>` +
-      zoneStats.map(s => `&nbsp;&nbsp;• ${s}`).join('<br>') +
-      `<br>Mode: Simple ${modeCount.simple}(${modePct(modeCount.simple)}), Swap ${modeCount.swap}(${modePct(modeCount.swap)}), Chain ${modeCount.chain}(${modePct(modeCount.chain)})。Carriers: ${multiSummary}。` +
-      `<br>ZIP <b>${sizeMB} MB</b>,已下載 <code>${zipName}</code>`;
-    document.getElementById('previewWrap').style.display = 'block';
-    document.getElementById('preview').textContent = previewLines.join('\n');
+  function toggleStation(id) {
+    if (_enabledIds.has(id)) _enabledIds.delete(id);
+    else _enabledIds.add(id);
+    saveEnabledToStorage();
+    // Update visuals for all elements with this data-id
+    document.querySelectorAll('[data-id="' + CSS.escape(id) + '"]').forEach(el => {
+      el.classList.toggle('disabled', !_enabledIds.has(id));
+    });
+    renderEnabledList();
+    // Update "目前啟用" stat box
+    var boxes = $('statRow').children;
+    if (boxes[5]) boxes[5].querySelector('.val').textContent = _enabledIds.size.toLocaleString();
+  }
+
+  function showTip(dotEl) {
+    hideTip();
+    var s = (_project.stations || []).find(x => String(x.id) === dotEl.dataset.id);
+    if (!s) return;
+    var label = s.ports.length === 1 ? s.ports[0].name : (s.stationname || s.id);
+    var hintZh = s.rack_hint === 'rack' ? '貨架' : (s.rack_hint === 'machine' ? '機台' : '其他');
+    var portList = s.ports.map(p => (p.is_ng ? '⚠ ' : '') + p.name).join(', ');
+    var enabledStr = _enabledIds.has(s.id) ? '<span style="color:#6fcf8f">✔ 已啟用</span>' : '<span style="color:#ff8a7a">⊝ 已停用</span>';
+    _tipEl = document.createElement('div');
+    _tipEl.className = 'st-tip';
+    _tipEl.style.left = dotEl.style.left;
+    _tipEl.style.top  = dotEl.style.top;
+    _tipEl.innerHTML =
+      '<span class="name">' + esc(label) + '</span>' +
+      '<span class="meta">' + esc(hintZh) + ' · ' + esc(s.type || '') + ' · ' + s.ports.length + ' port</span><br>' +
+      '<span class="ports">' + esc(portList.length > 80 ? portList.slice(0, 77) + '…' : portList) + '</span><br>' +
+      enabledStr + '  · click 切換';
+    $('stationOverlay').appendChild(_tipEl);
+  }
+  function hideTip() {
+    if (_tipEl && _tipEl.parentNode) _tipEl.parentNode.removeChild(_tipEl);
+    _tipEl = null;
+  }
+
+  // Zoom + label-mode controls
+  $('zoomInBtn').addEventListener('click', () => { _zoom = Math.min(4.0, _zoom * 1.25); applyZoom(); });
+  $('zoomOutBtn').addEventListener('click', () => { _zoom = Math.max(0.1, _zoom / 1.25); applyZoom(); });
+  $('zoom100Btn').addEventListener('click', () => { _zoom = 1.0; applyZoom(); });
+  $('zoomFitBtn').addEventListener('click', fitZoom);
+  $('showLabelsCb').addEventListener('change', (e) => { _showAllLabels = e.target.checked; drawOverlay(); });
+  $('showChargeCb').addEventListener('change', (e) => { _showCharge = e.target.checked; drawOverlay(); });
+
+  // Wheel zoom (Ctrl + wheel to zoom, otherwise scroll normally)
+  $('mapStage').addEventListener('wheel', (e) => {
+    if (!e.ctrlKey) return;
+    e.preventDefault();
+    _zoom = e.deltaY < 0 ? Math.min(4.0, _zoom * 1.1) : Math.max(0.1, _zoom / 1.1);
+    applyZoom();
+  }, { passive: false });
+
+  var _resizeTimer = null;
+  window.addEventListener('resize', () => {
+    clearTimeout(_resizeTimer);
+    _resizeTimer = setTimeout(() => { applyZoom(); drawOverlay(); }, 150);
   });
-}
 
-// ==================== Step 2 DB Save / Load ====================
-const POOL_CONFIG_KEY = 'pool_config';
+  function renderEnabledList() {
+    var p = _project;
+    var ports = [];
+    p.stations.forEach(s => {
+      if (!_enabledIds.has(s.id)) return;
+      s.ports.forEach(port => {
+        if (port.is_ng) return;   // Always skip NG even if station enabled
+        ports.push({
+          name: port.name,
+          rack_hint: s.rack_hint,
+          station_name: s.stationname || s.id,
+          floor_label: s.floor_label,
+          floor: s.floor,
+          zone: s.zone,
+        });
+      });
+    });
+    ports.sort((a, b) => a.floor - b.floor || a.name.localeCompare(b.name));
+    $('enabledCount').textContent = ' · 共 ' + ports.length + ' 個 port (排除 NG 後)';
+    $('enabledList').innerHTML = ports.length ? ports.map(p =>
+      '<div class="enabled-grid">' +
+        '<div style="font-weight:600">' + esc(p.name) + '</div>' +
+        '<div><span class="zone-badge ' + p.rack_hint + '">' + (p.rack_hint === 'rack' ? '貨架' : p.rack_hint === 'machine' ? '機台' : '其他') + '</span></div>' +
+        '<div style="color:var(--text-dim)">' + esc(p.station_name) + '</div>' +
+        '<div style="color:var(--text-dim);font-size:10.5pt">' + esc(p.zone || '') + '</div>' +
+        '<div style="text-align:right;color:var(--text-dim)">' + esc(p.floor_label) + '</div>' +
+      '</div>').join('')
+      : '<div style="padding:20px;color:var(--text-dim);font-style:italic;text-align:center">(無啟用 port)</div>';
+  }
 
-function collectPoolConfig() {
-  const cfg = {};
-  for (const z of Object.keys(devicesByZone)) {
-    const poolInp = document.querySelector(`input[data-zone="${CSS.escape(z)}"][data-field="pool"]`);
-    const ctypeInp = document.querySelector(`input[data-zone="${CSS.escape(z)}"][data-field="ctype"]`);
-    const mcInp = document.querySelector(`input[data-zone="${CSS.escape(z)}"][data-field="maxcarriers"]`);
-    if (!poolInp) continue;
-    cfg[z] = {
-      pool: poolInp.value.trim(),
-      carrier_types: ctypeInp ? ctypeInp.value : '',
-      max_carriers: mcInp ? Math.max(1, parseInt(mcInp.value) || 1) : 1,
+  // --- Zone / CarrierType config (Step 3) ---
+  function zoneConfigKey() {
+    if (!_project) return null;
+    return 'tsc_dispatch_zonecfg:' + (_project.projectName || _project.filename || 'default');
+  }
+  function _parseCtList(txt) {
+    return String(txt || '')
+      .split(/[,，\s]+/)
+      .map(s => s.trim())
+      .filter(Boolean);
+  }
+  function loadZoneConfig() {
+    _zoneConfig = {};
+    var k = zoneConfigKey();
+    var saved = {};
+    if (k) {
+      try { saved = JSON.parse(localStorage.getItem(k) || '{}') || {}; } catch (e) {}
+    }
+    (_project.zones || []).forEach(z => {
+      var prev = saved[z.zone] || {};
+      // Backward compat: old key `carrier_type` (string) → new `carrier_types` (array)
+      var types;
+      if (Array.isArray(prev.carrier_types) && prev.carrier_types.length) {
+        types = prev.carrier_types.slice();
+      } else if (prev.carrier_type) {
+        types = [prev.carrier_type];
+      } else {
+        types = [z.default_carrier_type];
+      }
+      _zoneConfig[z.zone] = {
+        carrier_types: types,
+        carrier_min: (prev.carrier_min != null && prev.carrier_min !== '') ? prev.carrier_min : null,
+        carrier_max: (prev.carrier_max != null && prev.carrier_max !== '') ? prev.carrier_max : null,
+        // default: allow cross-zone for 5F MGZ zones (per user rule)
+        cross_zone: typeof prev.cross_zone === 'boolean'
+          ? prev.cross_zone
+          : /ZONE_5F.*MGZ/i.test(z.zone),
+        // 是否參與派令產生(預設全選)
+        generate: typeof prev.generate === 'boolean' ? prev.generate : true,
+      };
+    });
+  }
+  function saveZoneConfig() {
+    var k = zoneConfigKey(); if (!k) return;
+    try { localStorage.setItem(k, JSON.stringify(_zoneConfig)); } catch (e) {}
+  }
+  function renderZoneTable() {
+    var ctList = _project.carrier_type_prefixes || [];
+    $('ctCandidates').innerHTML = '可用的 CarrierType: ' +
+      ctList.map(ct => '<code>' + esc(ct) + '</code>').join('') + ' (在欄位內用逗號分隔多個)';
+    $('zoneList').innerHTML = (_project.zones || []).map(z => {
+      var cfg = _zoneConfig[z.zone] || {};
+      var typeStr = (cfg.carrier_types || []).join(', ');
+      var cmin = cfg.carrier_min == null ? '' : cfg.carrier_min;
+      var cmax = cfg.carrier_max == null ? '' : cfg.carrier_max;
+      return '<div class="zone-grid"' + (cfg.generate === false ? ' style="opacity:.5"' : '') + '>' +
+        '<div style="text-align:center"><input type="checkbox" data-zone="' + esc(z.zone) + '" data-field="generate"' + (cfg.generate !== false ? ' checked' : '') + '></div>' +
+        '<div style="font-family:var(--font-mono)">' + esc(z.zone) + '</div>' +
+        '<div><input type="text" data-zone="' + esc(z.zone) + '" data-field="carrier_types" value="' + esc(typeStr) + '" placeholder="FOUP12, F08"></div>' +
+        '<div style="text-align:center;display:flex;gap:4px;align-items:center;justify-content:center">' +
+          '<input type="number" min="1" max="20" style="width:46px;padding:3px 4px;font:11pt var(--font-mono);text-align:right" data-zone="' + esc(z.zone) + '" data-field="carrier_min" value="' + esc(cmin) + '" placeholder="−">' +
+          '<span style="color:var(--text-dim)">~</span>' +
+          '<input type="number" min="1" max="20" style="width:46px;padding:3px 4px;font:11pt var(--font-mono);text-align:right" data-zone="' + esc(z.zone) + '" data-field="carrier_max" value="' + esc(cmax) + '" placeholder="−">' +
+        '</div>' +
+        '<div style="text-align:right">' + z.stations + '</div>' +
+        '<div style="text-align:right;color:#416180">' + z.rack + '</div>' +
+        '<div style="text-align:right;color:#2f7a4a">' + z.machine + '</div>' +
+        '<div style="text-align:center"><input type="checkbox" data-zone="' + esc(z.zone) + '" data-field="cross_zone"' + (cfg.cross_zone ? ' checked' : '') + '></div>' +
+        '<div style="text-align:center;color:' + (z.has_2800 ? 'var(--warn)' : 'var(--text-dim)') + '">' + (z.has_2800 ? '✓' : '—') + '</div>' +
+      '</div>';
+    }).join('');
+    $('zoneList').querySelectorAll('input').forEach(el => {
+      el.addEventListener('change', () => {
+        var zn = el.dataset.zone, field = el.dataset.field;
+        if (field === 'generate') {
+          _zoneConfig[zn].generate = el.checked;
+          el.closest('.zone-grid').style.opacity = el.checked ? '' : '.5';
+          updateZoneGenCount();
+        }
+        else if (field === 'cross_zone') _zoneConfig[zn].cross_zone = el.checked;
+        else if (field === 'carrier_types') _zoneConfig[zn].carrier_types = _parseCtList(el.value);
+        else if (field === 'carrier_min' || field === 'carrier_max') {
+          var v = el.value.trim();
+          _zoneConfig[zn][field] = v === '' ? null : Math.max(1, parseInt(v, 10) || 1);
+        }
+        saveZoneConfig();
+      });
+    });
+    updateZoneGenCount();
+  }
+  function updateZoneGenCount() {
+    var zs = _project.zones || [];
+    var n = zs.filter(z => (_zoneConfig[z.zone] || {}).generate !== false).length;
+    $('zoneGenCount').textContent = n + ' / ' + zs.length + ' zone';
+  }
+  function setAllZoneGenerate(on) {
+    Object.keys(_zoneConfig).forEach(zn => { _zoneConfig[zn].generate = on; });
+    saveZoneConfig();
+    renderZoneTable();
+  }
+  $('zoneGenAllBtn').addEventListener('click', () => setAllZoneGenerate(true));
+  $('zoneGenNoneBtn').addEventListener('click', () => setAllZoneGenerate(false));
+
+  // --- Dispatch generation (Step 5) ---
+  $('genBtn').addEventListener('click', generateDispatches);
+  $('downloadBtn').addEventListener('click', downloadCsv);
+
+  // Seeded RNG (mulberry32) so results are reproducible if seed != 0
+  function makeRng(seed) {
+    if (!seed) return Math.random;
+    var s = seed >>> 0;
+    return function () {
+      s = (s + 0x6D2B79F5) >>> 0;
+      var t = s;
+      t = Math.imul(t ^ (t >>> 15), t | 1);
+      t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
     };
   }
-  return cfg;
-}
-
-function applyPoolConfig(cfg) {
-  let applied = 0, missing = [];
-  for (const z of Object.keys(cfg)) {
-    const p = cfg[z];
-    const poolInp = document.querySelector(`input[data-zone="${CSS.escape(z)}"][data-field="pool"]`);
-    const ctypeInp = document.querySelector(`input[data-zone="${CSS.escape(z)}"][data-field="ctype"]`);
-    const mcInp = document.querySelector(`input[data-zone="${CSS.escape(z)}"][data-field="maxcarriers"]`);
-    if (!poolInp) { missing.push(z); continue; }
-    if (p.pool !== undefined) poolInp.value = p.pool;
-    if (p.carrier_types !== undefined) {
-      ctypeInp.value = Array.isArray(p.carrier_types) ? p.carrier_types.join(',') : p.carrier_types;
+  function shuffle(arr, rng) {
+    for (var i = arr.length - 1; i > 0; i--) {
+      var j = Math.floor(rng() * (i + 1));
+      var t = arr[i]; arr[i] = arr[j]; arr[j] = t;
     }
-    if (mcInp && p.max_carriers !== undefined) mcInp.value = String(p.max_carriers);
-    applied++;
   }
-  return { applied, missing };
-}
+  function fmtTime(sec) {
+    sec = Math.max(0, Math.floor(sec));
+    var h = Math.floor(sec / 3600) % 24;
+    var m = Math.floor(sec / 60) % 60;
+    var s = sec % 60;
+    return [h, m, s].map(n => String(n).padStart(2, '0')).join(':');
+  }
+  function parseStartTime(txt) {
+    var m = String(txt || '').trim().match(/^(\d{1,2}):(\d{1,2}):(\d{1,2})$/);
+    if (!m) return 0;
+    return (+m[1]) * 3600 + (+m[2]) * 60 + (+m[3]);
+  }
+  function nextCID(cur) {
+    // GY000001 -> GY000002, keep letter prefix, pad to original digit length
+    var m = String(cur).match(/^([A-Za-z]*)(\d+)$/);
+    if (!m) return cur + '1';
+    var next = (parseInt(m[2], 10) + 1).toString();
+    return m[1] + next.padStart(m[2].length, '0');
+  }
 
-async function savePoolConfigToDB() {
-  if (!Object.keys(devicesByZone).length) {
-    setPoolCSVInfo('請先上傳 xlsx', true);
-    return;
-  }
-  const cfg = collectPoolConfig();
-  try {
-    const res = await fetch(`/api/settings/${POOL_CONFIG_KEY}`, {
-      method: 'PUT',
-      headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({value: JSON.stringify(cfg)}),
+  // Build "slots" = per-port tuples with zone + carrier_types resolved.
+  // When floorOnly is non-null, keep only slots on that floor index.
+  function buildSlots(floorOnly) {
+    var slots = [];
+    (_project.stations || []).forEach(s => {
+      if (!_enabledIds.has(s.id)) return;
+      if (floorOnly !== null && floorOnly !== undefined && s.floor !== floorOnly) return;
+      s.ports.forEach(p => {
+        if (p.is_ng) return;
+        // Per-port zone (authoritative, from project's workstations block).
+        // Fall back to station zone for ports with no declared zoneID.
+        var pzone = p.zone || s.zone;
+        if (!pzone) return;
+        var pzl = pzone.toLowerCase();
+        if (pzl === 'other' || pzl.slice(-6) === '_other') return; // unmanaged
+        var zcfg = _zoneConfig[pzone] || {};
+        if (zcfg.generate === false) return;  // zone 未勾「產生」
+        var types = (zcfg.carrier_types && zcfg.carrier_types.length)
+          ? zcfg.carrier_types : ['FOUP12'];
+        var cross = !!zcfg.cross_zone;
+        slots.push({
+          station_id: s.id, port: p.name, zone: pzone,
+          rack_hint: s.rack_hint, carrier_types: types,
+          is_2800: !!s.is_2800, suffix: p.suffix, eq: p.equipment_prefix,
+          cross_zone_src: cross, floor: s.floor,
+        });
+      });
     });
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({}));
-      throw new Error(err.error || ('HTTP ' + res.status));
-    }
-    setPoolCSVInfo(`已存 ${Object.keys(cfg).length} 個 zone 設定到 DB (${new Date().toLocaleString()})`);
-  } catch (err) {
-    setPoolCSVInfo(`存 DB 失敗: ${err.message}`, true);
+    return slots;
   }
-}
 
-async function loadPoolConfigFromDB(opts) {
-  opts = opts || {};
-  try {
-    const res = await fetch(`/api/settings/${POOL_CONFIG_KEY}`);
-    if (!res.ok) throw new Error('HTTP ' + res.status);
-    const data = await res.json();
-    if (!data.value) {
-      if (!opts.silentIfEmpty) setPoolCSVInfo('DB 尚無 Pool 設定,使用預設值');
+  // Zone family — any zone ending with `_MGZ` (or `_MGZ_<sub>`) collapses to
+  // its parent `..._MGZ`. Handles both the plain naming (`zone_5F_MGZ_WB`)
+  // and the real project naming with transport prefix (`zone_5F_AMR_MGZ_WB`,
+  // `zone_5F_AMR_MGZ_OVEN2`, …). Used for:
+  //   (a) same-family cross pairs allowed without cross_zone (sub-zone rule)
+  //   (b) carrier-count fallback in pairEffectiveZone
+  function zoneFamily(zone) {
+    if (!zone) return zone;
+    var m = zone.match(/^(.*_MGZ)(?:_|$)/);
+    return m ? m[1] : zone;
+  }
+  // Effective zone for a pair's carrier-count config.
+  // 貨架 ↔ 機台:跟著機台那端的 zone 走(機台在 MGZ 族時)
+  //   WB 機台 ↔ 任意貨架 → WB;MGZ 機台 ↔ 任意貨架 → MGZ;
+  //   OVEN 貨架 ↔ OVEN1/OVEN2 機台 → OVEN1/OVEN2
+  // 貨架 ↔ 貨架(或機台不在 MGZ 族)才走下面的順序規則:
+  //   WB ↔ 任意 → WB;OVEN ↔ 任意 → 對方;任意 ↔ MGZ → MGZ
+  function pairEffectiveZone(src, dst) {
+    if (src.zone === dst.zone) return src.zone;
+    var subA = mgzSub(src.zone), subB = mgzSub(dst.zone);
+    var srcRack = src.rack_hint === 'rack', dstRack = dst.rack_hint === 'rack';
+    if (srcRack && !dstRack && subB != null) return dst.zone;
+    if (dstRack && !srcRack && subA != null) return src.zone;
+    if (subA === 'WB') return src.zone;
+    if (subB === 'WB') return dst.zone;
+    if (subA === 'OVEN') return dst.zone;
+    if (subB === 'OVEN') return src.zone;
+    if (subA === '') return src.zone;
+    if (subB === '') return dst.zone;
+    if (zoneFamily(src.zone) === zoneFamily(dst.zone)) return zoneFamily(src.zone);
+    return src.zone;
+  }
+
+  // MGZ-family sub-zone cross pair allow-list. Entries are bidirectional.
+  // Sub-zone key = part after `_MGZ_` (empty string '' = plain `_MGZ` parent).
+  //   WB   ↔ ''       (WB ↔ MGZ, any role combination)
+  //   OVEN ↔ OVEN1    (OVEN racks ↔ OVEN1 machines)
+  //   OVEN ↔ OVEN2    (OVEN racks ↔ OVEN2 machines)
+  //   OVEN ↔ WB       (OVEN 貨架 ↔ WB 機台 only)
+  //   OVEN ↔ ''       (OVEN 貨架 ↔ MGZ 機台 only)
+  //   MANY ↔ WB / MANY ↔ ''  (MANY 貨架 ↔ WB / MGZ 機台)
+  //   MANY ↔ WB / MANY ↔ ..   (MANY 貨架 ↔ WB / MGZ 機台)
+  var _MGZ_CROSS_SUBS = new Set([
+    ['', 'WB'].join('|'),
+    ['OVEN', 'OVEN1'].join('|'),
+    ['OVEN', 'OVEN2'].join('|'),
+    ['OVEN', 'WB'].join('|'),
+    ['', 'OVEN'].join('|'),
+    ['MANY', 'WB'].join('|'),   // MANY 貨架 ↔ WB 機台
+    ['', 'MANY'].join('|'),     // MANY 貨架 ↔ MGZ 機台
+  ]);
+  // Pairs in this set must be OVEN 貨架 ↔ 對方機台 (no rack↔rack)
+  var _MGZ_OVEN_RACK_ONLY = new Set([
+    ['OVEN', 'WB'].join('|'),
+    ['', 'OVEN'].join('|'),
+  ]);
+  function mgzSub(zone) {
+    // Returns the sub part after `_MGZ` ('' for parent, null if not MGZ family)
+    if (!zone) return null;
+    var m = zone.match(/_MGZ(?:_(.+))?$/);
+    return m ? (m[1] || '') : null;
+  }
+  function allowedMgzCrossPair(zoneA, zoneB) {
+    var a = mgzSub(zoneA), b = mgzSub(zoneB);
+    if (a == null || b == null) return false;
+    var k = (a < b ? a + '|' + b : b + '|' + a);
+    return _MGZ_CROSS_SUBS.has(k);
+  }
+
+  // Return the first CarrierType that both src and dst share, or null.
+  function commonCarrierType(src, dst) {
+    var a = src.carrier_types || [], b = dst.carrier_types || [];
+    for (var i = 0; i < a.length; i++) {
+      if (b.indexOf(a[i]) >= 0) return a[i];
+    }
+    return null;
+  }
+  // All shared types (for round-robin CSV)
+  function allCommonTypes(src, dst) {
+    var a = src.carrier_types || [], b = dst.carrier_types || [];
+    var out = [];
+    for (var i = 0; i < a.length; i++) {
+      if (b.indexOf(a[i]) >= 0) out.push(a[i]);
+    }
+    return out;
+  }
+
+  // Decide whether (src, dst) is a valid dispatch pair
+  function validPair(src, dst) {
+    if (src === dst || src.port === dst.port) return false;
+    // Hard rule: same floor only (AMRs don't cross floors)
+    if (src.floor !== dst.floor) return false;
+    // 2800 rules override general rules
+    if (src.is_2800 || dst.is_2800) return valid2800(src, dst);
+    if (!commonCarrierType(src, dst)) return false;
+    var srcRack = src.rack_hint === 'rack', dstRack = dst.rack_hint === 'rack';
+    // machine ↔ machine never allowed (in any zone combination)
+    if (!srcRack && !dstRack) return false;
+
+    if (src.zone === dst.zone) {
+      // Same zone: must be rack ↔ machine (no rack-rack within one zone)
+      return !(srcRack && dstRack);
+    }
+
+    // Cross-zone path
+    if (zoneFamily(src.zone) === zoneFamily(dst.zone)) {
+      // Same MGZ family — must match the sub-zone pair allow-list
+      // (WB↔MGZ, OVEN↔OVEN1/OVEN2, OVEN 貨架↔WB/MGZ 機台).
+      if (!allowedMgzCrossPair(src.zone, dst.zone)) return false;
+      var sa = mgzSub(src.zone), sb = mgzSub(dst.zone);
+      if (_MGZ_OVEN_RACK_ONLY.has(sa < sb ? sa + '|' + sb : sb + '|' + sa)) {
+        var ovenSlot = sa === 'OVEN' ? src : dst;
+        var otherSlot = ovenSlot === src ? dst : src;
+        return ovenSlot.rack_hint === 'rack' && otherSlot.rack_hint !== 'rack';
+      }
+      return true;
+    }
+    // Different families — need cross_zone_src on rack side; rack↔machine only.
+    if (srcRack && dstRack) return false;
+    var rackSlot = srcRack ? src : dst;
+    if (!rackSlot.cross_zone_src) return false;
+    return true;
+  }
+
+  // 2800 special rules per user spec:
+  //   (R1) rack → 2800._LL          (external → machine lower-load)
+  //   (R2) 2800._LL → same-eq._UL   (internal self-pair)
+  //   (R3) 2800._UU → rack          (upper-unload → external)
+  function valid2800(src, dst) {
+    // R1
+    if (src.rack_hint === 'rack' && dst.is_2800 && dst.suffix === 'LL'
+        && commonCarrierType(src, dst)) {
+      if (src.zone !== dst.zone && !src.cross_zone_src) return false;
+      return true;
+    }
+    // R2
+    if (src.is_2800 && src.suffix === 'LL'
+        && dst.is_2800 && dst.suffix === 'UL'
+        && src.eq === dst.eq) {
+      return true;
+    }
+    // R3
+    if (src.is_2800 && src.suffix === 'UU' && dst.rack_hint === 'rack'
+        && commonCarrierType(src, dst)) {
+      if (src.zone !== dst.zone && !dst.cross_zone_src) return false;
+      return true;
+    }
+    return false;
+  }
+
+  // Rank/categorise pairs so we round-robin across types (not all R2 chain)
+  function categorise(src, dst) {
+    if (src.is_2800 || dst.is_2800) {
+      if (src.rack_hint === 'rack' && dst.suffix === 'LL') return '2800_r→LL';
+      if (src.suffix === 'LL' && dst.suffix === 'UL') return '2800_LL→UL';
+      if (src.suffix === 'UU' && dst.rack_hint === 'rack') return '2800_UU→r';
+    }
+    var crossMark = src.zone === dst.zone ? '' : '×zone';
+    var srcRack = src.rack_hint === 'rack', dstRack = dst.rack_hint === 'rack';
+    var kind = (srcRack && dstRack) ? 'rack→rack'
+             : (srcRack ? 'rack→mach' : 'mach→rack');
+    return kind + crossMark;
+  }
+
+  // Diagnostics: list zones (on the generated floors) that got 0 pairs, with
+  // the most likely reason, so a silently-missing zone is visible.
+  function zonesWithoutPairs(slots, pairsByZone, floorFilter) {
+    var enabledByZone = {};
+    slots.forEach(function (s) { enabledByZone[s.zone] = (enabledByZone[s.zone] || 0) + 1; });
+    var items = [];
+    (_project.zones || []).forEach(function (z) {
+      if (floorFilter !== null && floorFilter !== undefined && z.floor !== floorFilter) return;
+      if (pairsByZone[z.zone]) return;
+      if ((_zoneConfig[z.zone] || {}).generate === false) return;  // 未勾選,不算缺漏
+      var n = enabledByZone[z.zone] || 0;
+      var types = ((_zoneConfig[z.zone] || {}).carrier_types || []).join('/');
+      var why = n === 0
+        ? '沒有啟用的 port(Step 2 地圖上點選啟用)'
+        : n + ' 個 port 已啟用,但找不到可配對象(檢查配對 zone 是否啟用、CarrierType 是否相同;本區 ' + types + ')';
+      items.push('<code>' + esc(z.zone) + '</code>: ' + why);
+    });
+    return items.length
+      ? '<br><span style="color:var(--warn)">⚠ 沒產生任務的 zone:</span><br>' + items.join('<br>')
+      : '';
+  }
+
+  function generateDispatches() {
+    if (!_project) return;
+    var total = Math.max(1, parseInt($('pTotal').value, 10) || 100);
+    var batch = Math.max(1, parseInt($('pBatch').value, 10) || 10);
+    var iMin = Math.max(0, parseInt($('pIntervalMin').value, 10) || 0);
+    var iMax = Math.max(iMin, parseInt($('pIntervalMax').value, 10) || iMin);
+    var startSec = parseStartTime($('pTriggerStart').value);
+    var cid0 = $('pCarrierID').value.trim() || 'GY000001';
+    var seed = parseInt($('pSeed').value, 10) || 0;
+    var rng = makeRng(seed);
+
+    var floorMode = (document.querySelector('input[name="pFloorMode"]:checked') || {}).value || 'all';
+    var floorFilter = floorMode === 'current' ? _currentFloor : null;
+    var slots = buildSlots(floorFilter);
+    if (slots.length < 2) {
+      $('genStatus').innerHTML = '<span style="color:var(--warn)">✗ 可用 port 不足' +
+        (floorMode === 'current' ? '(目前樓層)' : '') + ',先去 Step 2 啟用一些 station,或在 Step 3 勾選要產生的 zone</span>';
+      $('csvPreview').style.display = 'none';
+      $('downloadBtn').disabled = true;
       return;
     }
-    const cfg = JSON.parse(data.value);
-    const { applied, missing } = applyPoolConfig(cfg);
-    const ts = (data.updated_at || '').replace('T', ' ').slice(0, 19);
-    let msg = `已從 DB 套用 ${applied} 個 zone 設定 (最後更新 ${ts})`;
-    if (missing.length) msg += `,DB 有但目前 xlsx 沒的 zone 略過 ${missing.length} 個`;
-    setPoolCSVInfo(msg);
-  } catch (err) {
-    if (!opts.silentIfEmpty) setPoolCSVInfo(`從 DB 載入失敗: ${err.message}`, true);
-  }
-}
 
-// ==================== Step 2 CSV Export / Import ====================
-function setPoolCSVInfo(text, isError) {
-  const el = document.getElementById('poolCSVInfo');
-  el.innerHTML = isError ? `<span class="warn">${text}</span>` : text;
-}
+    // Enumerate all valid pairs, grouped by src zone (so every batch can
+    // interleave all zones), then by category inside each zone (preserves
+    // pair-type variety within the zone's pool).
+    var byZoneCat = {};
+    var pairsByZone = {};   // zone → pair count (as src or dst), for diagnostics
+    for (var i = 0; i < slots.length; i++) {
+      for (var j = 0; j < slots.length; j++) {
+        if (i === j) continue;
+        if (!validPair(slots[i], slots[j])) continue;
+        var cat = categorise(slots[i], slots[j]);
+        var zk = slots[i].zone || '_';
+        if (!byZoneCat[zk]) byZoneCat[zk] = {};
+        (byZoneCat[zk][cat] = byZoneCat[zk][cat] || []).push([slots[i], slots[j]]);
+        pairsByZone[slots[i].zone] = (pairsByZone[slots[i].zone] || 0) + 1;
+        pairsByZone[slots[j].zone] = (pairsByZone[slots[j].zone] || 0) + 1;
+      }
+    }
+    var noPairNote = zonesWithoutPairs(slots, pairsByZone, floorFilter);
+    var zoneNames = Object.keys(byZoneCat);
+    if (!zoneNames.length) {
+      $('genStatus').innerHTML = '<span style="color:var(--warn)">✗ 沒有符合規則的配對,檢查:同 zone 內是否同時有貨架+機台,或 2800 _LL/_UL/_UU port 是否啟用</span>';
+      $('genBreakdown').innerHTML = noPairNote;
+      $('csvPreview').style.display = 'none';
+      $('downloadBtn').disabled = true;
+      return;
+    }
+    // Stable zone order for round-robin (sort by name so output is deterministic
+    // across runs with the same seed).
+    zoneNames.sort();
 
-function exportPoolCSV() {
-  if (!Object.keys(devicesByZone).length) {
-    setPoolCSVInfo('請先上傳 xlsx', true);
-    return;
-  }
-  const aoa = [['Zone_ID', 'Pool', 'Carrier_Type', 'Max_Carriers', 'Device_Count']];
-  for (const z of Object.keys(devicesByZone).sort(naturalSort)) {
-    const poolInp = document.querySelector(`input[data-zone="${CSS.escape(z)}"][data-field="pool"]`);
-    const ctypeInp = document.querySelector(`input[data-zone="${CSS.escape(z)}"][data-field="ctype"]`);
-    const mcInp = document.querySelector(`input[data-zone="${CSS.escape(z)}"][data-field="maxcarriers"]`);
-    aoa.push([
-      z,
-      poolInp ? poolInp.value.trim() : '',
-      ctypeInp ? ctypeInp.value : '',
-      mcInp ? (parseInt(mcInp.value) || 1) : 1,
-      devicesByZone[z].length,
-    ]);
-  }
-  const ws = XLSX.utils.aoa_to_sheet(aoa);
-  const csv = XLSX.utils.sheet_to_csv(ws);
-  const blob = new Blob(['﻿' + csv], { type: 'text/csv;charset=utf-8' });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = 'pool_config.csv';
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
-  URL.revokeObjectURL(url);
-  setPoolCSVInfo(`已匯出 ${aoa.length - 1} 個 zone 的設定到 pool_config.csv`);
-}
-
-function importPoolCSV(file) {
-  if (!Object.keys(devicesByZone).length) {
-    setPoolCSVInfo('請先上傳 xlsx', true);
-    return;
-  }
-  const reader = new FileReader();
-  reader.onload = (evt) => {
-    try {
-      const text = evt.target.result;
-      const wb = XLSX.read(text, { type: 'string' });
-      const ws = wb.Sheets[wb.SheetNames[0]];
-      const rows = XLSX.utils.sheet_to_json(ws, { defval: null });
-      if (!rows.length) throw new Error('CSV 空的');
-
-      let applied = 0, skipped = [];
-      for (const r of rows) {
-        const z = String(r['Zone_ID'] || '').trim();
-        if (!z) continue;
-        const poolInp = document.querySelector(`input[data-zone="${CSS.escape(z)}"][data-field="pool"]`);
-        const ctypeInp = document.querySelector(`input[data-zone="${CSS.escape(z)}"][data-field="ctype"]`);
-        const mcInp = document.querySelector(`input[data-zone="${CSS.escape(z)}"][data-field="maxcarriers"]`);
-        if (!poolInp) { skipped.push(z); continue; }
-        if (r['Pool'] !== null && r['Pool'] !== undefined) poolInp.value = String(r['Pool']).trim();
-        if (r['Carrier_Type'] !== null && r['Carrier_Type'] !== undefined) ctypeInp.value = String(r['Carrier_Type']);
-        if (r['Max_Carriers'] !== null && r['Max_Carriers'] !== undefined && mcInp) {
-          mcInp.value = String(Math.max(1, parseInt(r['Max_Carriers']) || 1));
+    // Per-zone flat pool: shuffle each category, then interleave categories
+    // round-robin inside the zone — mix pair types while allowing cheap wrap
+    // when we need to reuse pairs.
+    var zonePool = {};         // zone → [[pair, catName], …]
+    var zoneWeight = {};       // zone → unique pair count (for display)
+    zoneNames.forEach(function (zn) {
+      var cats = byZoneCat[zn];
+      var catNames = Object.keys(cats);
+      catNames.forEach(function (c) { shuffle(cats[c], rng); });
+      var flat = [];
+      var cursors2 = {}; catNames.forEach(function (c) { cursors2[c] = 0; });
+      var progress = true;
+      while (progress) {
+        progress = false;
+        for (var ci = 0; ci < catNames.length; ci++) {
+          var cn = catNames[ci];
+          if (cursors2[cn] < cats[cn].length) {
+            flat.push([cats[cn][cursors2[cn]++], cn]);
+            progress = true;
+          }
         }
-        applied++;
       }
-      let msg = `已匯入 ${applied} 個 zone 設定`;
-      if (skipped.length) msg += `,略過 ${skipped.length} 個 CSV 中有但 xlsx 沒對應的 zone: ${skipped.slice(0, 3).join(', ')}${skipped.length > 3 ? '...' : ''}`;
-      setPoolCSVInfo(msg + ' — 存回 DB 中...');
-      if (applied > 0) {
-        savePoolConfigToDB();
-      }
-    } catch (err) {
-      setPoolCSVInfo(`匯入失敗: ${err.message}`, true);
-    }
-  };
-  reader.readAsText(file);
-}
-
-// ==================== Exclude Devices (settings/exclude_devices) ====================
-const EXCLUDE_KEY = 'exclude_devices';
-
-function setExcludeInfo(text, isError) {
-  const el = document.getElementById('excludeInfo');
-  el.innerHTML = isError ? `<span class="warn">${text}</span>` : text;
-}
-
-async function loadExcludeFromDB() {
-  try {
-    const res = await fetch(`/api/settings/${EXCLUDE_KEY}`);
-    if (!res.ok) throw new Error('HTTP ' + res.status);
-    const data = await res.json();
-    if (data.value !== null && data.value !== undefined) {
-      document.getElementById('excludeDevices').value = data.value;
-      const ts = (data.updated_at || '').replace('T', ' ').slice(0, 19);
-      setExcludeInfo(`已從 DB 載入 (最後更新 ${ts || '?'})`);
-    } else {
-      setExcludeInfo('DB 尚無設定,使用預設值');
-    }
-  } catch (err) {
-    setExcludeInfo(`載入 DB 失敗 (用預設值): ${err.message}`, true);
-  }
-}
-
-async function saveExcludeToDB() {
-  const value = document.getElementById('excludeDevices').value;
-  try {
-    const res = await fetch(`/api/settings/${EXCLUDE_KEY}`, {
-      method: 'PUT',
-      headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({value}),
+      zonePool[zn] = flat;
+      zoneWeight[zn] = flat.length;
     });
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({}));
-      throw new Error(err.error || ('HTTP ' + res.status));
+
+    // CarrierID-per-dispatch count range (global defaults — zone can override)
+    var globalCMin = Math.max(1, parseInt($('pCarrierMin').value, 10) || 1);
+    var globalCMax = Math.max(globalCMin, parseInt($('pCarrierMax').value, 10) || globalCMin);
+    function effectiveRange(src, dst) {
+      // Use the pair's "effective zone" — mixed MGZ-family pairs read the
+      // parent MGZ config, not the src's sub-zone config.
+      var ez = pairEffectiveZone(src, dst);
+      var zcfg = _zoneConfig[ez] || {};
+      var mn = (zcfg.carrier_min != null && zcfg.carrier_min !== '')
+             ? +zcfg.carrier_min : globalCMin;
+      var mx = (zcfg.carrier_max != null && zcfg.carrier_max !== '')
+             ? +zcfg.carrier_max : globalCMax;
+      mn = Math.max(1, mn); mx = Math.max(mn, mx);
+      return [mn, mx];
     }
-    setExcludeInfo(`已存到 DB (${new Date().toLocaleString()})`);
-  } catch (err) {
-    setExcludeInfo(`存 DB 失敗: ${err.message}`, true);
-  }
-}
 
-// ==================== Manual Port Picker Mode ====================
-function currentMode() {
-  const btn = document.querySelector('.tab-btn.active');
-  return btn ? btn.dataset.tab : 'auto';
-}
+    // Pick + emit combined so the cooldown check knows this row's batch time.
+    // Zone order each step: strict round-robin starting at zones[pi % N], so
+    // every batch cycles through every zone — this is the user's goal (each
+    // time window should contain dispatches from every zone, not just overall
+    // proportional). Within a zone, scan the shuffled pool from its cursor
+    // and accept the first pair whose src+dst are both outside the 10-min
+    // window. If that zone has no cooldown-passing pair, step to the next
+    // zone so we don't lose the slot.
+    // 舊版 UI_Mgmt Batch Run 固定 13 欄、第 0 欄就是 Trigger Time;多一個 Group 欄
+    // 會整列錯位,且數字 Group 會讓它的 localeCompare 排序丟錯 → 預覽 Empty
+    var legacyUi = uiVersion() === 'uimgmt';
+    var header = 'Trigger Time,CarrierID,Lot ID,Lot Num,Carrier Type,Source,Dest,Priority,Replace,Back,BackCarrierID,Back Carrier Type,Execute Time';
+    if (!legacyUi) header = 'Group,' + header;
+    var lines = [header];
+    var cidCur = cid0;
+    var batchT = startSec;
+    var fGroup = $('pGroup').value, fLot = $('pLotID').value, fLotN = $('pLotNum').value;
+    var fPri = $('pPriority').value, fRep = $('pReplace').value, fBack = $('pBack').value;
+    var fExec = $('pExec').value;
+    var carrierCounts = {};
+    var typeCounts = {};
+    var categoryUsage = {};
+    var zoneUsage = {}; zoneNames.forEach(function (z) { zoneUsage[z] = 0; });
+    var zoneCursors = {}; zoneNames.forEach(function (z) { zoneCursors[z] = 0; });
+    var lastSecByDevice = {};
+    var COOLDOWN_SEC = 600;    // 10 minutes
+    var cooldownForced = 0;    // picks that had to violate cooldown
+    var emitted = 0;
+    var N = zoneNames.length;
 
-function switchMode(mode) {
-  document.querySelectorAll('.tab-btn').forEach(b => {
-    b.classList.toggle('active', b.dataset.tab === mode);
-  });
-  document.getElementById('manualMode').style.display = mode === 'manual' ? 'block' : 'none';
-  document.getElementById('genBtn').style.display = mode === 'auto' ? 'inline-block' : 'none';
-  document.getElementById('genManualBtn').style.display = mode === 'manual' ? 'inline-block' : 'none';
-  // Hide the auto-only "each zone one file" reminder (some rule fields don't apply to manual, but we leave them visible for consistency)
-}
+    for (var pi = 0; pi < total; pi++) {
+      if (pi > 0 && pi % batch === 0) {
+        batchT += iMin + Math.floor(rng() * (iMax - iMin + 1));
+      }
 
-function escapeHtml(s) {
-  return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-}
+      // Strict round-robin zone order starting at pi % N
+      var pickZone = null, pickPair = null, pickCat = null, pickCursor = -1;
+      for (var zo = 0; zo < N && !pickZone; zo++) {
+        var zn = zoneNames[(pi + zo) % N];
+        var pool = zonePool[zn];
+        if (!pool.length) continue;
+        var start = zoneCursors[zn];
+        for (var scan = 0; scan < pool.length; scan++) {
+          var cur = (start + scan) % pool.length;
+          var entry = pool[cur];
+          var pr = entry[0];
+          var lastS = lastSecByDevice[pr[0].port];
+          var lastD = lastSecByDevice[pr[1].port];
+          var last = Math.max(
+            lastS == null ? -Infinity : lastS,
+            lastD == null ? -Infinity : lastD
+          );
+          if (batchT - last >= COOLDOWN_SEC) {
+            pickZone = zn; pickPair = pr; pickCat = entry[1]; pickCursor = cur;
+            break;
+          }
+        }
+      }
+      // All zones cooldown-locked — accept the first non-empty zone's cursor
+      if (!pickZone) {
+        for (var zo2 = 0; zo2 < N; zo2++) {
+          var zn2 = zoneNames[(pi + zo2) % N];
+          if (zonePool[zn2].length) {
+            pickZone = zn2;
+            pickCursor = zoneCursors[zn2] % zonePool[zn2].length;
+            var e2 = zonePool[zn2][pickCursor];
+            pickPair = e2[0]; pickCat = e2[1];
+            cooldownForced++;
+            break;
+          }
+        }
+      }
+      if (!pickZone) break;
 
-function renderPortTrees() {
-  if (!Object.keys(equipmentDevices).length) return;
-  populateEqSelect('src');
-  populateEqSelect('dst');
-  renderPortList('src');
-  renderPortList('dst');
-}
+      zoneCursors[pickZone] = (pickCursor + 1) % zonePool[pickZone].length;
+      zoneUsage[pickZone]++;
+      categoryUsage[pickCat] = (categoryUsage[pickCat] || 0) + 1;
 
-function populateEqSelect(side) {
-  const sel = document.getElementById(side + 'EqSel');
-  const prev = sel.value;
-  const eqs = Object.keys(equipmentDevices).sort(naturalSort);
-  const opts = ['<option value="">-- 請先選 Equipment --</option>'];
-  for (const eq of eqs) {
-    opts.push(`<option value="${escapeHtml(eq)}">${escapeHtml(eq)} (${equipmentDevices[eq].length} ports)</option>`);
-  }
-  sel.innerHTML = opts.join('');
-  if (prev && equipmentDevices[prev]) sel.value = prev;
-}
+      var src = pickPair[0], dst = pickPair[1];
+      lastSecByDevice[src.port] = batchT;
+      lastSecByDevice[dst.port] = batchT;
 
-function renderPortList(side) {
-  const container = document.getElementById(side + 'Tree');
-  const eqId = document.getElementById(side + 'EqSel').value;
-  if (!eqId) {
-    container.innerHTML = '<div class="port-hint">請先從上方選一個 Equipment</div>';
-    return;
-  }
-  const devs = [...(equipmentDevices[eqId] || [])].sort(naturalSort);
-  if (!devs.length) {
-    container.innerHTML = '<div class="port-hint">(此 Equipment 沒有 enabled port)</div>';
-    return;
-  }
-  const currentPick = side === 'src' ? pickedSrc : pickedDst;
-  container.innerHTML = devs.map(d => {
-    const zid = deviceToZoneMap[d] || '';
-    const cls = d === currentPick ? ' picked' : '';
-    return `<div class="port-item${cls}" data-side="${side}" data-port="${escapeHtml(d)}" title="Zone: ${escapeHtml(zid)}">${escapeHtml(d)}</div>`;
-  }).join('');
-  container.querySelectorAll('.port-item').forEach(el => {
-    el.addEventListener('click', () => pickPort(side, el.dataset.port));
-  });
-  const q = document.getElementById(side + 'Search').value;
-  if (q) filterPortList(side, q);
-}
+      // Pick a shared CarrierType (round-robin across available shared types)
+      var shared = allCommonTypes(src, dst);
+      // 2800 R2 (self chain) may have no shared types declared — fall back
+      if (!shared.length) {
+        shared = (src.carrier_types && src.carrier_types.length) ? src.carrier_types
+               : (dst.carrier_types || ['FOUP12']);
+      }
+      var ct = shared[pi % shared.length];
+      typeCounts[ct] = (typeCounts[ct] || 0) + 1;
 
-function pickPort(side, port) {
-  if (side === 'src') pickedSrc = port;
-  else pickedDst = port;
-  document.querySelectorAll(`.port-item[data-side="${side}"]`).forEach(el => {
-    el.classList.toggle('picked', el.dataset.port === port);
-  });
-  const label = document.getElementById(side === 'src' ? 'pickedSrcLabel' : 'pickedDstLabel');
-  label.textContent = port;
-  label.classList.remove('empty');
-  updateAddBtnState();
-}
+      // Generate k CarrierIDs per dispatch, joined by ',' (CSV-quoted when k>1; count uses pair's effective zone)
+      var r = effectiveRange(src, dst);
+      var k = r[0] + Math.floor(rng() * (r[1] - r[0] + 1));
+      var cids = [];
+      for (var ki = 0; ki < k; ki++) {
+        cids.push(cidCur);
+        cidCur = nextCID(cidCur);
+      }
+      carrierCounts[k] = (carrierCounts[k] || 0) + 1;
+      var cidCell = cids.length > 1 ? '"' + cids.join(',') + '"' : cids[0];
 
-function updateAddBtnState() {
-  const both = !!(pickedSrc && pickedDst);
-  document.getElementById('addPairBtn').disabled = !both || pickedSrc === pickedDst;
-  document.getElementById('swapPickedBtn').disabled = !both;
-  const hint = document.getElementById('pickHint');
-  if (!both) hint.textContent = '請先在左右樹中各選一個 Port';
-  else if (pickedSrc === pickedDst) hint.innerHTML = '<span class="warn">Source 跟 Dest 不能相同</span>';
-  else hint.textContent = `準備加入: ${pickedSrc} → ${pickedDst}`;
-}
-
-function filterPortList(side, query) {
-  const q = query.trim().toLowerCase();
-  const container = document.getElementById(side + 'Tree');
-  container.querySelectorAll('.port-item').forEach(item => {
-    const port = item.dataset.port.toLowerCase();
-    item.style.display = !q || port.includes(q) ? '' : 'none';
-  });
-}
-
-function swapPicked() {
-  const t = pickedSrc; pickedSrc = pickedDst; pickedDst = t;
-  const srcLabel = document.getElementById('pickedSrcLabel');
-  const dstLabel = document.getElementById('pickedDstLabel');
-  srcLabel.textContent = pickedSrc || '未選';
-  srcLabel.classList.toggle('empty', !pickedSrc);
-  dstLabel.textContent = pickedDst || '未選';
-  dstLabel.classList.toggle('empty', !pickedDst);
-  document.querySelectorAll('.port-item[data-side="src"]').forEach(el =>
-    el.classList.toggle('picked', el.dataset.port === pickedSrc));
-  document.querySelectorAll('.port-item[data-side="dst"]').forEach(el =>
-    el.classList.toggle('picked', el.dataset.port === pickedDst));
-  updateAddBtnState();
-}
-
-function addPair() {
-  if (!pickedSrc || !pickedDst || pickedSrc === pickedDst) return;
-  const cids = Math.max(1, parseInt(document.getElementById('newPairCids').value) || 1);
-  manualPairs.push({ src: pickedSrc, dst: pickedDst, cids });
-  renderPairList();
-  setPairInfo(`已加入 ${pickedSrc} → ${pickedDst} (${cids} 個 CID,共 ${manualPairs.length} 筆)`);
-}
-
-function removePair(idx) {
-  manualPairs.splice(idx, 1);
-  renderPairList();
-}
-
-function clearPairs() {
-  if (manualPairs.length === 0) return;
-  if (!confirm(`確定清空 ${manualPairs.length} 筆配對?`)) return;
-  manualPairs = [];
-  renderPairList();
-  setPairInfo('已清空');
-}
-
-// device → {pool, carrierTypes} from Step 2 pool config
-function getDevicePoolInfo() {
-  const info = {};
-  for (const z of Object.keys(devicesByZone)) {
-    const poolInput = document.querySelector(`input[data-zone="${CSS.escape(z)}"][data-field="pool"]`);
-    const ctypeInput = document.querySelector(`input[data-zone="${CSS.escape(z)}"][data-field="ctype"]`);
-    const pool = poolInput ? (poolInput.value.trim() || z) : z;
-    const ctypes = ctypeInput ? ctypeInput.value.split(',').map(s => s.trim()).filter(s => s) : [];
-    for (const d of devicesByZone[z]) {
-      info[d] = { pool, carrierTypes: ctypes.length ? ctypes : ['C12'] };
+      var row = [
+        fmtTime(batchT), cidCell, fLot, fLotN, ct,
+        src.port, dst.port, fPri, fRep, fBack, ' ', ' ', fExec,
+      ];
+      if (!legacyUi) row.unshift(fGroup);
+      lines.push(row.join(','));
+      emitted++;
     }
-  }
-  return info;
-}
+    var csv = lines.join('\r\n') + '\r\n';
 
-function renderPairList() {
-  document.getElementById('pairCount').textContent = manualPairs.length;
-  const body = document.getElementById('pairBody');
-  if (manualPairs.length === 0) {
-    body.innerHTML = '<tr><td colspan="6" style="text-align:center; padding:20px; color:var(--text-dim)">清單是空的</td></tr>';
-    return;
+    // Split into files of at most CSV_CHUNK rows (each with header) — UI hangs above 100
+    var CSV_CHUNK = 100;
+    var baseName = ($('pLotID').value || 'dispatch') + (legacyUi ? '_UIMgmt' : '');
+    var dataRows = lines.slice(1);
+    var nParts = Math.max(1, Math.ceil(dataRows.length / CSV_CHUNK));
+    var parts = [];
+    for (var pIdx = 0; pIdx < nParts; pIdx++) {
+      var chunk = dataRows.slice(pIdx * CSV_CHUNK, (pIdx + 1) * CSV_CHUNK);
+      parts.push({
+        csv: [lines[0]].concat(chunk).join('\r\n') + '\r\n',
+        name: nParts === 1
+          ? baseName + '_' + emitted + '.csv'
+          : baseName + '_part' + (pIdx + 1) + 'of' + nParts + '_' + chunk.length + '.csv',
+      });
+    }
+
+    // Preview first 10 lines (+ header)
+    _lastCsv = parts;
+    $('downloadBtn').textContent = nParts > 1 ? '下載 CSV (' + nParts + ' 個檔)' : '下載 CSV';
+    $('csvPreview').style.display = '';
+    $('csvPreview').textContent = lines.slice(0, 11).join('\n') + (lines.length > 11 ? '\n...( + ' + (lines.length - 11) + ' lines)' : '');
+    $('downloadBtn').disabled = false;
+
+    function shortZone(z) {
+      // Trim the common `zone_<floor>_AMR_` / `zone_<floor>_` prefix for display
+      return String(z).replace(/^zone_[^_]+_(?:AMR_)?/, '') || z;
+    }
+    var zoneBreak = zoneNames.slice().map(function (z) {
+      return '<code>' + esc(shortZone(z)) + '</code>×' + zoneUsage[z] +
+             ' <span style="color:var(--text-dim)">(unique ' + zoneWeight[z] + ')</span>';
+    }).join(' · ');
+    var breakdown = Object.keys(categoryUsage).sort().map(function (c) {
+      return '<code>' + esc(c) + '</code>×' + categoryUsage[c];
+    }).join(' · ');
+    var typeBreak = Object.keys(typeCounts).sort().map(function (t) {
+      return '<code>' + esc(t) + '</code>×' + typeCounts[t];
+    }).join(' · ');
+    var cidBreak = Object.keys(carrierCounts).sort(function (a, b) { return +a - +b; }).map(function (k) {
+      return k + ' carrier×' + carrierCounts[k] + ' 筆';
+    }).join(' · ');
+    var totalCids = Object.keys(carrierCounts).reduce(function (s, k) { return s + (+k) * carrierCounts[k]; }, 0);
+    $('genStatus').innerHTML = '✔ 產生 <b>' + emitted + '</b> 筆 (' + totalCids + ' CarrierIDs) · ' +
+      '格式 <b>' + (legacyUi ? '舊版 UI_Mgmt 13 欄' : '新版 agvc 14 欄') + '</b> · ' +
+      '檔案 <b>' + (csv.length / 1024).toFixed(1) + ' KB</b>' +
+      (nParts > 1 ? ' · 拆成 <b>' + nParts + '</b> 個 CSV (每檔最多 ' + CSV_CHUNK + ' 筆)' : '') +
+      (emitted < total ? '  <span style="color:var(--warn)">(目標 ' + total + ' 筆但符合規則的配對只有 ' + emitted + ' 個)</span>' : '') +
+      (cooldownForced ? '  <span style="color:var(--warn)">· ' + cooldownForced + ' 筆因全 zone cooldown 鎖住而強制接受</span>' : '');
+    $('genBreakdown').innerHTML =
+      'Zone 分佈 (strict RR, 10 分 cooldown): ' + zoneBreak + '<br>' +
+      '配對類型: ' + breakdown + '<br>' +
+      'CarrierType 分佈: ' + typeBreak + '<br>' +
+      '每筆 Carrier 數: ' + cidBreak + noPairNote;
   }
-  const poolInfo = getDevicePoolInfo();
-  body.innerHTML = manualPairs.map((p, i) => {
-    const pi = poolInfo[p.src];
-    const ct = pi ? pi.carrierTypes[i % pi.carrierTypes.length] : '<span class="warn">(未定義)</span>';
-    const cids = Math.max(1, p.cids || 1);
-    return `<tr>
-      <td>${i + 1}</td>
-      <td><code>${escapeHtml(p.src)}</code></td>
-      <td><code>${escapeHtml(p.dst)}</code></td>
-      <td>${ct}</td>
-      <td><input type="number" class="pair-cids-inp" data-idx="${i}" value="${cids}" min="1" max="20" style="width:70px"></td>
-      <td style="text-align:right"><button type="button" class="btn-secondary btn-sm remove-pair-btn" data-idx="${i}">刪除</button></td>
-    </tr>`;
-  }).join('');
-  body.querySelectorAll('.remove-pair-btn').forEach(b => {
-    b.addEventListener('click', () => removePair(parseInt(b.dataset.idx)));
-  });
-  body.querySelectorAll('.pair-cids-inp').forEach(inp => {
-    inp.addEventListener('change', () => {
-      const idx = parseInt(inp.dataset.idx);
-      manualPairs[idx].cids = Math.max(1, parseInt(inp.value) || 1);
-      inp.value = manualPairs[idx].cids;
+
+  function downloadCsv() {
+    if (!_lastCsv || !_lastCsv.length) return;
+    // Stagger downloads so the browser doesn't drop the 2nd+ file
+    _lastCsv.forEach(function (part, i) {
+      setTimeout(function () {
+        var blob = new Blob([part.csv], { type: 'text/csv;charset=utf-8' });
+        var url = URL.createObjectURL(blob);
+        var a = document.createElement('a');
+        a.href = url; a.download = part.name;
+        document.body.appendChild(a); a.click();
+        document.body.removeChild(a);
+        setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+      }, i * 400);
+    });
+  }
+
+  // Target UI version (remembered per browser)
+  var UI_VER_KEY = 'tsc_dispatch_ui_ver';
+  function uiVersion() {
+    return (document.querySelector('input[name="pUiVer"]:checked') || {}).value || 'agvc';
+  }
+  function applyUiVersion() {
+    // Legacy UI has no Group column
+    $('pGroup').disabled = uiVersion() === 'uimgmt';
+  }
+  try {
+    var savedVer = localStorage.getItem(UI_VER_KEY);
+    var verRadio = savedVer && document.querySelector('input[name="pUiVer"][value="' + savedVer + '"]');
+    if (verRadio) verRadio.checked = true;
+  } catch (e) {}
+  applyUiVersion();
+  document.querySelectorAll('input[name="pUiVer"]').forEach(function (r) {
+    r.addEventListener('change', function () {
+      try { localStorage.setItem(UI_VER_KEY, uiVersion()); } catch (e) {}
+      applyUiVersion();
+      // Regenerate so the preview / download never shows the other format
+      if (_lastCsv) generateDispatches();
     });
   });
-}
 
-function applyBulkCids() {
-  const n = Math.max(1, parseInt(document.getElementById('bulkCids').value) || 1);
-  if (manualPairs.length === 0) {
-    setPairInfo('清單是空的', true);
-    return;
-  }
-  manualPairs.forEach(p => { p.cids = n; });
-  renderPairList();
-  setPairInfo(`已將全部 ${manualPairs.length} 筆的 CID 數設為 ${n}`);
-}
-
-function setPairInfo(text, isError) {
-  const el = document.getElementById('pairInfo');
-  el.innerHTML = isError ? `<span class="warn">${text}</span>` : text;
-}
-
-function exportPairsCSV() {
-  if (!manualPairs.length) { setPairInfo('清單是空的', true); return; }
-  const rows = [['Source', 'Dest', 'CIDs'], ...manualPairs.map(p => [p.src, p.dst, Math.max(1, p.cids || 1)])];
-  const csv = rows.map(r => r.join(',')).join('\n') + '\n';
-  const blob = new Blob(['﻿' + csv], { type: 'text/csv;charset=utf-8' });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url; a.download = 'manual_pairs.csv';
-  document.body.appendChild(a); a.click(); document.body.removeChild(a);
-  URL.revokeObjectURL(url);
-  setPairInfo(`已匯出 ${manualPairs.length} 筆到 manual_pairs.csv`);
-}
-
-function parsePairText(text) {
-  if (text.charCodeAt(0) === 0xFEFF) text = text.slice(1);
-  const lines = text.split(/\r?\n/).map(l => l.trim()).filter(l => l);
-  if (!lines.length) return { added: 0, skipped: 0 };
-  // Skip header if first row starts with source/dest
-  const firstSplit = lines[0].split(/[\t,\s]+/).map(s => s.trim().toLowerCase());
-  const startIdx = (firstSplit[0] === 'source' && firstSplit[1] === 'dest') ? 1 : 0;
-  const defaultCids = Math.max(1, parseInt(document.getElementById('bulkCids').value) || 1);
-  let added = 0, skipped = 0;
-  for (let i = startIdx; i < lines.length; i++) {
-    const parts = lines[i].split(/[\t,]|\s{2,}| +/).map(s => s.trim().replace(/^"|"$/g, '')).filter(s => s);
-    if (parts.length < 2 || !parts[0] || !parts[1] || parts[0] === parts[1]) { skipped++; continue; }
-    // Optional 3rd column = CID count
-    const cids = parts[2] ? Math.max(1, parseInt(parts[2]) || defaultCids) : defaultCids;
-    manualPairs.push({ src: parts[0], dst: parts[1], cids });
-    added++;
-  }
-  return { added, skipped };
-}
-
-function importPairsCSV(file) {
-  const reader = new FileReader();
-  reader.onload = (evt) => {
-    try {
-      const { added, skipped } = parsePairText(evt.target.result);
-      if (added === 0) throw new Error('沒有讀到任何配對 (檢查格式: 每行 "src,dst")');
-      renderPairList();
-      setPairInfo(`匯入 ${added} 筆${skipped ? `,跳過 ${skipped} 筆無效` : ''}`);
-    } catch (err) {
-      setPairInfo(`匯入失敗: ${err.message}`, true);
-    }
-  };
-  reader.readAsText(file);
-}
-
-function addPastedPairs() {
-  const ta = document.getElementById('pastePairs');
-  const text = ta.value;
-  if (!text.trim()) {
-    setPasteInfo('請先貼上內容', true);
-    return;
-  }
-  try {
-    const { added, skipped } = parsePairText(text);
-    if (added === 0) {
-      setPasteInfo('沒有讀到任何配對 (每行需要 "src,dst" 或 "src<tab>dst")', true);
-      return;
-    }
-    renderPairList();
-    setPasteInfo(`已加入 ${added} 筆${skipped ? `,跳過 ${skipped} 筆無效` : ''} (清單共 ${manualPairs.length} 筆)`);
-    ta.value = '';
-  } catch (err) {
-    setPasteInfo(`解析失敗: ${err.message}`, true);
-  }
-}
-
-function setPasteInfo(text, isError) {
-  const el = document.getElementById('pasteInfo');
-  el.innerHTML = isError ? `<span class="warn">${text}</span>` : text;
-}
-
-function generateManual() {
-  if (manualPairs.length === 0) {
-    setPairInfo('請先加入至少一筆配對 (從樹狀選、貼上、或匯入 CSV)', true);
-    setManualGenInfo('請先加入至少一筆配對', true);
-    return;
-  }
-  const btns = [document.getElementById('genManualBtn'), document.getElementById('genManualBtnInline')].filter(Boolean);
-  btns.forEach(b => { b.disabled = true; b.textContent = '產生中...'; });
-  document.getElementById('stats').textContent = '';
-  setManualGenInfo('');
-  setTimeout(() => {
-    try {
-      doGenerateManual();
-    } catch (err) {
-      document.getElementById('stats').innerHTML = `<span class="warn">錯誤:${err.message}</span>`;
-      setManualGenInfo(`錯誤: ${err.message}`, true);
-    } finally {
-      btns.forEach(b => { b.disabled = false; b.textContent = '產生手動配對 CSV'; });
-    }
-  }, 30);
-}
-
-function setManualGenInfo(text, isError) {
-  const el = document.getElementById('manualGenInfo');
-  if (!el) return;
-  el.innerHTML = isError ? `<span class="warn">${text}</span>` : text;
-}
-
-function doGenerateManual() {
-  const outName = document.getElementById('outName').value || 'dispatch.csv';
-  const f = {
-    Group: document.getElementById('fGroup').value,
-    CID: 'TEST0001',
-    LotID: document.getElementById('fLotID').value,
-    LotNum: document.getElementById('fLotNum').value,
-    Priority: document.getElementById('fPriority').value,
-    Replace: document.getElementById('fReplace').value,
-    Back: document.getElementById('fBack').value,
-    ExecTime: document.getElementById('fExecTime').value,
-  };
-  const poolInfo = getDevicePoolInfo();
-  const fixedTime = '00:00:00';
-
-  let cidCounter = 0;
-  const nextCID = () => {
-    const c = incrementCID(f.CID, cidCounter);
-    cidCounter++;
-    return c;
-  };
-
-  const missingPool = new Set();
-  const cidCountSummary = {};
-  const parts = ['Group,Trigger Time,CarrierID,Lot ID,Lot Num,Carrier Type,Source,Dest,Priority,Replace,Back,BackCarrierID,Back Carrier Type,Execute Time'];
-  for (let idx = 0; idx < manualPairs.length; idx++) {
-    const p = manualPairs[idx];
-    const pi = poolInfo[p.src];
-    if (!pi) missingPool.add(p.src);
-    const ctypes = pi ? pi.carrierTypes : ['C12'];
-    const ct = ctypes[idx % ctypes.length];
-    const k = Math.max(1, p.cids || 1);
-    cidCountSummary[k] = (cidCountSummary[k] || 0) + 1;
-    const cids = [];
-    for (let n = 0; n < k; n++) cids.push(nextCID());
-    const cidField = cids.join('|');
-    parts.push([
-      f.Group, fixedTime, cidField, f.LotID, f.LotNum, ct,
-      p.src, p.dst,
-      f.Priority, f.Replace, f.Back,
-      ' ', ' ', f.ExecTime,
-    ].join(','));
-  }
-  const csv = parts.join('\n') + '\n';
-  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url; a.download = outName;
-  document.body.appendChild(a); a.click(); document.body.removeChild(a);
-  URL.revokeObjectURL(url);
-  const sizeKB = (csv.length / 1024).toFixed(1);
-  const warnHtml = missingPool.size
-    ? `<br><span class="warn">${missingPool.size} 個 Source port 沒有對應 Pool (Step 2 沒設或該 zone 沒 device),已用預設 C12。</span>`
-    : '';
-  const cidSummary = Object.keys(cidCountSummary).sort((a,b)=>a-b).map(k => `${k}c×${cidCountSummary[k]}`).join(', ');
-  const msg = `手動模式:產生 <b>${manualPairs.length}</b> 筆 (Trigger Time 全部 00:00:00)。CarrierIDs: ${cidSummary}。檔案 <b>${sizeKB} KB</b>,已下載 <code>${outName}</code>${warnHtml}`;
-  document.getElementById('stats').innerHTML = msg;
-  setManualGenInfo(`✓ 產生 ${manualPairs.length} 筆,已下載 ${outName} (${sizeKB} KB)`);
-  document.getElementById('previewWrap').style.display = 'block';
-  // Preview: show all rows if ≤50, otherwise first 30 + note
-  const previewLimit = 50;
-  const previewLabel = document.querySelector('#previewWrap .small');
-  if (manualPairs.length <= previewLimit) {
-    if (previewLabel) previewLabel.textContent = `預覽 (全部 ${manualPairs.length} 筆):`;
-    document.getElementById('preview').textContent = parts.join('\n');
-  } else {
-    if (previewLabel) previewLabel.textContent = `預覽 (前 30 筆 / 共 ${manualPairs.length} 筆,完整內容在下載檔中):`;
-    document.getElementById('preview').textContent = parts.slice(0, 31).join('\n');
-  }
-}
-
-// ---------- init ----------
-window.addEventListener('DOMContentLoaded', () => {
-  document.getElementById('exportPoolCSVBtn').addEventListener('click', exportPoolCSV);
-  document.getElementById('importPoolCSVBtn').addEventListener('click', () => {
-    document.getElementById('importPoolCSVFile').click();
+  // Top-level buttons
+  $('enableAllBtn').addEventListener('click', () => {
+    _project.stations.forEach(s => { if (!s.all_ng) _enabledIds.add(s.id); });
+    saveEnabledToStorage(); drawOverlay(); renderEnabledList();
   });
-  document.getElementById('importPoolCSVFile').addEventListener('change', (e) => {
-    if (e.target.files[0]) importPoolCSV(e.target.files[0]);
-    e.target.value = '';
+  $('disableAllBtn').addEventListener('click', () => {
+    _enabledIds.clear();
+    saveEnabledToStorage(); drawOverlay(); renderEnabledList();
   });
-  const excludeInp = document.getElementById('excludeDevices');
-  let excludeLastSaved = excludeInp.value;
-  excludeInp.addEventListener('blur', () => {
-    if (excludeInp.value !== excludeLastSaved) {
-      excludeLastSaved = excludeInp.value;
-      saveExcludeToDB();
-    }
-  });
-  loadExcludeFromDB().then(() => { excludeLastSaved = excludeInp.value; });
-
-  // Mode tabs
-  document.querySelectorAll('.tab-btn').forEach(b => {
-    b.addEventListener('click', () => switchMode(b.dataset.tab));
+  $('resetBtn').addEventListener('click', () => {
+    defaultEnabled(); saveEnabledToStorage(); drawOverlay(); renderEnabledList();
   });
 
-  // Manual mode wiring
-  document.getElementById('srcEqSel').addEventListener('change', () => renderPortList('src'));
-  document.getElementById('dstEqSel').addEventListener('change', () => renderPortList('dst'));
-  document.getElementById('srcSearch').addEventListener('input', e => filterPortList('src', e.target.value));
-  document.getElementById('dstSearch').addEventListener('input', e => filterPortList('dst', e.target.value));
-  document.getElementById('addPairBtn').addEventListener('click', addPair);
-  document.getElementById('swapPickedBtn').addEventListener('click', swapPicked);
-  document.getElementById('clearPairsBtn').addEventListener('click', clearPairs);
-  document.getElementById('exportPairsBtn').addEventListener('click', exportPairsCSV);
-  document.getElementById('importPairsBtn').addEventListener('click', () => {
-    document.getElementById('importPairsFile').click();
-  });
-  document.getElementById('importPairsFile').addEventListener('change', e => {
-    if (e.target.files[0]) importPairsCSV(e.target.files[0]);
-    e.target.value = '';
-  });
-  document.getElementById('genManualBtn').addEventListener('click', generateManual);
-  document.getElementById('genManualBtnInline').addEventListener('click', generateManual);
-  document.getElementById('pasteAddBtn').addEventListener('click', addPastedPairs);
-  document.getElementById('clearPasteBtn').addEventListener('click', () => {
-    document.getElementById('pastePairs').value = '';
-    setPasteInfo('');
-  });
-  document.getElementById('applyBulkCidsBtn').addEventListener('click', applyBulkCids);
-});
+  // Auto-load if project already imported
+  loadProject();
+})();
 </script>
 {% endblock %}

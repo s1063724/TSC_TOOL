@@ -1,0 +1,601 @@
+{% extends '_base.html' %}
+{% block title %}TSC TOOL — TSC Server Logs{% endblock %}
+
+{% block extra_styles %}
+<style>
+  .conn-info { display: flex; gap: 20px; margin: 4px 0 14px; font: 11pt var(--font-mono); color: var(--text-dim); flex-wrap: wrap; }
+  .conn-info b { color: var(--text); }
+
+  .server-row { display: grid; grid-template-columns: 200px 200px 90px 1fr 160px 220px;
+                gap: 12px; padding: 8px 14px; border-bottom: 1px solid var(--border);
+                align-items: center; font: 11pt var(--font-mono); }
+  .server-row.head { background: var(--bg-chip); font-weight: 600; color: var(--text-dim);
+                     font-size: 10pt; letter-spacing: 0.06em; text-transform: uppercase; }
+  .server-row .actions { display: flex; gap: 6px; justify-content: flex-end; }
+  .server-row .actions button { padding: 3px 10px; font-size: 10pt; }
+
+  .add-form { display: grid; grid-template-columns: 200px 200px 90px 1fr 220px;
+              gap: 10px; padding: 10px 14px; background: var(--bg-chip);
+              border-top: 1px solid var(--border); align-items: center; }
+  .add-form input { padding: 6px 8px; font: 11pt var(--font-mono); }
+
+  .fetch-grid { display: grid; grid-template-columns: 160px 1fr; gap: 10px 14px; align-items: center; max-width: 900px; }
+  .fetch-grid label { font-size: 12pt; color: var(--text-dim); margin: 0; }
+  .fetch-grid select, .fetch-grid input { padding: 6px 10px; font: 11pt var(--font-mono); }
+
+  .status { font: 11pt var(--font-mono); }
+  .status.ok { color: var(--ok); }
+  .status.fail { color: var(--warn); }
+  .status.running { color: var(--accent-ink); }
+
+  .snap-block { border: 1px solid var(--border); margin: 12px 0; }
+  .snap-block .head { padding: 10px 16px; background: var(--bg-chip); border-bottom: 1px solid var(--border);
+                       display: flex; justify-content: space-between; align-items: baseline; }
+  .snap-block .head h3 { margin: 0; font-size: 14pt; font-family: var(--font-heading); font-weight: 600; }
+  .snap-row2 { display: grid; grid-template-columns: 30px 60px 130px 100px 100px 1fr 150px 300px;
+               gap: 10px; padding: 6px 14px; border-bottom: 1px solid var(--border);
+               align-items: center; font: 10.5pt var(--font-mono); }
+  .snap-row2:last-child { border-bottom: 0; }
+  .snap-row2.head { background: rgba(29,31,32,0.03); font-weight: 600; color: var(--text-dim);
+                     font-size: 10pt; letter-spacing: 0.06em; text-transform: uppercase; }
+  .snap-row2 .actions { display: flex; gap: 6px; justify-content: flex-end; }
+  .snap-row2 .actions button, .snap-row2 .actions a { padding: 3px 10px; font-size: 10pt;
+                                                       text-decoration: none; line-height: 1.4; }
+  .snap-row2.orphan { background: #f8e6e2; opacity: 0.85; }
+
+  .file-list-box { max-height: 260px; overflow: auto; border: 1px solid var(--border); padding: 8px 12px;
+                    font: 10.5pt var(--font-mono); background: #fafafa; margin-top: 8px; }
+  .file-list-box label { display: block; padding: 3px 0; margin: 0; cursor: pointer; }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="page-hero">
+  <div class="breadcrumb"><span class="no">08</span>TSC SERVER LOGS</div>
+  <div class="hero-row">
+    <h1>TSC Server 遠端 Log</h1>
+    <span class="page-slug">/server-logs</span>
+  </div>
+  <p class="hero-desc">
+    網頁登記 server IP,選來源 + 日期,SSH 進去撈對應 log 存到 DB。支援 <code>UI_Mgmt/log/</code>、
+    <code>tsc/log/</code>、<code>acsbridge_K11/log/</code> 檔案,以及 <code>journalctl tsc</code>、
+    <code>journalctl UI_Mgmt</code> 系統日誌。SSH 帳號從 <code>config.ini</code> 讀,密碼不會經由網頁傳輸。
+  </p>
+  <div class="conn-info" id="connInfo"></div>
+</div>
+
+<div class="card">
+  <h2>Step 1. Server 清單</h2>
+  <p style="margin:4px 0 10px;color:var(--text-dim);font-size:11pt">
+    加入 server (例:site=<code>M1</code>, IP=<code>10.19.56.124</code>),之後 Step 2 選這台 server 撈 log。
+  </p>
+  <div class="server-row head">
+    <div>Site</div><div>IP</div><div>Port</div><div>Note</div><div>建立時間</div>
+    <div style="text-align:right">Actions</div>
+  </div>
+  <div id="serverList"></div>
+  <div class="add-form">
+    <input type="text" id="new_site" placeholder="Site (如 M1)">
+    <input type="text" id="new_ip"   placeholder="IP (如 10.19.56.124)">
+    <input type="number" id="new_port" placeholder="22 (SSH)" value="22" min="1" max="65535" title="SSH port,幾乎都是 22。不是 TSC UI 的 3000/3030">
+    <input type="text" id="new_note" placeholder="Note (選填)">
+    <div style="text-align:right">
+      <button type="button" id="addServerBtn">新增</button>
+    </div>
+  </div>
+  <div id="serverAddStatus" style="margin-top:8px;font:11pt var(--font-mono);color:var(--text-dim)">
+    ⓘ Port 幾乎都是 <b>22</b> (SSH 預設)。不是 TSC UI 的 3000/3030,那是 web port 不是 SSH。
+  </div>
+</div>
+
+<div class="card">
+  <h2>Step 2. 撈 Log</h2>
+  <div class="fetch-grid">
+    <label>Server *</label>
+    <select id="f_server" style="min-width:340px"><option value="">—</option></select>
+
+    <label>來源 *</label>
+    <select id="f_source" style="min-width:340px"><option value="">—</option></select>
+
+    <label>日期範圍 *</label>
+    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+      <input type="date" id="f_date_from" style="width:180px">
+      <span style="color:var(--text-dim)">到</span>
+      <input type="date" id="f_date_to" style="width:180px">
+      <button type="button" class="btn-secondary" id="dateTodayBtn" style="padding:4px 10px;font-size:10.5pt">今天</button>
+      <button type="button" class="btn-secondary" id="dateLast7Btn" style="padding:4px 10px;font-size:10.5pt">最近 7 天</button>
+      <button type="button" class="btn-secondary" id="dateLast30Btn" style="padding:4px 10px;font-size:10.5pt">最近 30 天</button>
+      <span style="color:var(--text-dim);font-size:10.5pt">(單日填一樣;最多 60 天)</span>
+    </div>
+
+    <label>Note (選填)</label>
+    <input type="text" id="f_note" placeholder="備註,例:before change / bug X">
+  </div>
+  <div class="row" style="margin-top:14px">
+    <button type="button" class="btn-secondary" id="testBtn">測試 SSH 連線</button>
+    <button type="button" class="btn-secondary" id="previewBtn">預覽可撈檔案</button>
+    <button type="button" id="fetchAllBtn">全部撈</button>
+    <span id="fetchStatus" class="status" style="margin-left:12px"></span>
+  </div>
+  <div id="previewBox" style="display:none;margin-top:14px">
+    <div style="font:11pt var(--font-mono);color:var(--text-dim)" id="previewMeta"></div>
+    <div class="file-list-box" id="previewFiles"></div>
+    <div style="margin-top:8px">
+      <button type="button" id="fetchSelectedBtn">撈選中的</button>
+      <span id="previewSelCount" style="margin-left:12px;font:11pt var(--font-mono);color:var(--text-dim)"></span>
+    </div>
+  </div>
+</div>
+
+<div class="card">
+  <h2>Step 3. 已保存的 Log 快照</h2>
+  <div style="display:flex;gap:12px;align-items:center;margin-bottom:10px;flex-wrap:wrap">
+    <span class="field-label">只看 Server:</span>
+    <select id="filterServer" style="padding:5px 10px;font:11pt var(--font-mono)"><option value="">全部</option></select>
+    <span class="field-label">只看來源:</span>
+    <select id="filterSource" style="padding:5px 10px;font:11pt var(--font-mono)"><option value="">全部</option></select>
+    <button class="btn-secondary" id="refreshBtn" type="button">重新整理</button>
+    <span id="listSummary" style="margin-left:auto;color:var(--text-dim);font:11pt var(--font-mono)"></span>
+  </div>
+  <div style="display:flex;gap:10px;align-items:center;padding:10px 14px;background:var(--bg-chip);border:1px solid var(--border);flex-wrap:wrap;margin-bottom:10px">
+    <label><input type="checkbox" id="selAllSnaps"> 全選(可見範圍)</label>
+    <span id="selCount" style="color:var(--text-dim);font:11pt var(--font-mono)">已選 0 筆</span>
+    <span style="color:var(--text-dim);margin:0 8px">|</span>
+    <span class="field-label">送去分析用 origin:</span>
+    <select id="sendOrigin" style="padding:4px 8px;font:11pt var(--font-mono)">
+      <option value="site" selected>🏭 現場 (site)</option>
+      <option value="local">💻 本地 (local)</option>
+    </select>
+    <button type="button" id="sendSelectedBtn">→ 送到 /logs 共享 session</button>
+    <span id="sendStatus" class="status" style="margin-left:8px"></span>
+  </div>
+  <div id="snapList"></div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function () {
+  var $ = function (id) { return document.getElementById(id); };
+  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+  function fmtBytes(n) {
+    if (n < 1024) return n + ' B';
+    if (n < 1048576) return (n/1024).toFixed(1) + ' KB';
+    return (n/1048576).toFixed(1) + ' MB';
+  }
+  function fmtDate(iso) { return iso ? iso.slice(0,19).replace('T',' ') : '—'; }
+
+  var _servers = [];
+  var _sources = [];
+  var _snaps = [];
+
+  // Default: both = today
+  function todayStr() { return new Date().toISOString().slice(0,10); }
+  function dateOffsetStr(days) {
+    var d = new Date(); d.setDate(d.getDate() - days);
+    return d.toISOString().slice(0,10);
+  }
+  $('f_date_from').value = todayStr();
+  $('f_date_to').value = todayStr();
+
+  $('dateTodayBtn').addEventListener('click', () => {
+    $('f_date_from').value = todayStr(); $('f_date_to').value = todayStr();
+  });
+  $('dateLast7Btn').addEventListener('click', () => {
+    $('f_date_from').value = dateOffsetStr(6); $('f_date_to').value = todayStr();
+  });
+  $('dateLast30Btn').addEventListener('click', () => {
+    $('f_date_from').value = dateOffsetStr(29); $('f_date_to').value = todayStr();
+  });
+
+  $('addServerBtn').addEventListener('click', addServer);
+  $('testBtn').addEventListener('click', testConn);
+  $('previewBtn').addEventListener('click', previewFiles);
+  $('fetchAllBtn').addEventListener('click', () => doFetch(null));
+  $('fetchSelectedBtn').addEventListener('click', () => {
+    // Selection now carries (date, name) tuples via data-date attribute
+    var picked = Array.from(document.querySelectorAll('#previewFiles input:checked')).map(cb => ({
+      date: cb.dataset.date, name: cb.value,
+    }));
+    if (!picked.length) { alert('沒勾任何檔'); return; }
+    doFetch(picked);
+  });
+  $('refreshBtn').addEventListener('click', refreshList);
+  $('filterServer').addEventListener('change', renderSnapList);
+  $('filterSource').addEventListener('change', renderSnapList);
+
+  function loadServers() {
+    fetch('/api/tsc-servers').then(r => r.json()).then(d => {
+      _servers = d.servers || [];
+      _sources = d.sources || [];
+      $('connInfo').innerHTML =
+        '<div>SSH user: <b>' + esc(d.ssh_user || '?') + '</b></div>' +
+        '<div>密碼由 <b>config.ini</b> 提供,不由網頁傳輸</div>' +
+        '<div>Server 數: <b>' + _servers.length + '</b></div>';
+      renderServerList();
+      renderServerDropdowns();
+      renderSourceDropdown();
+    });
+  }
+
+  function renderServerList() {
+    var host = $('serverList');
+    if (!_servers.length) {
+      host.innerHTML = '<div style="padding:14px;color:var(--text-dim);font-style:italic;text-align:center">尚無 server,下方新增一筆</div>';
+      return;
+    }
+    host.innerHTML = _servers.map(s => (
+      '<div class="server-row">' +
+        '<div><b>' + esc(s.site) + '</b></div>' +
+        '<div style="color:var(--accent-ink)">' + esc(s.ip) + '</div>' +
+        '<div>' + s.port + '</div>' +
+        '<div style="color:var(--text-dim)">' + esc(s.note || '—') + '</div>' +
+        '<div style="color:var(--text-dim);font-size:10.5pt">' + fmtDate(s.created_at) + '</div>' +
+        '<div class="actions">' +
+          '<button class="btn-secondary" type="button" data-act="edit" data-id="' + s.id + '">編輯</button>' +
+          '<button class="btn-secondary" type="button" data-act="del" data-id="' + s.id + '">刪除</button>' +
+        '</div>' +
+      '</div>'
+    )).join('');
+    host.querySelectorAll('button[data-act]').forEach(b => {
+      b.addEventListener('click', () => {
+        var id = b.dataset.id;
+        if (b.dataset.act === 'del') delServer(id);
+        else editServer(id);
+      });
+    });
+  }
+
+  function renderServerDropdowns() {
+    var opts = ['<option value="">—</option>'].concat(
+      _servers.map(s => '<option value="' + s.id + '">' + esc(s.site) + ' (' + esc(s.ip) + ')</option>')
+    );
+    $('f_server').innerHTML = opts.join('');
+    $('filterServer').innerHTML = '<option value="">全部</option>' +
+      _servers.map(s => '<option value="' + s.id + '">' + esc(s.site) + '</option>').join('');
+  }
+
+  function renderSourceDropdown() {
+    var opts = ['<option value="">—</option>'].concat(
+      _sources.map(x => '<option value="' + esc(x.key) + '">' + esc(x.label) + '  (' + esc(x.kind) + ')</option>')
+    );
+    $('f_source').innerHTML = opts.join('');
+    $('filterSource').innerHTML = '<option value="">全部</option>' +
+      _sources.map(x => '<option value="' + esc(x.key) + '">' + esc(x.label) + '</option>').join('');
+  }
+
+  function addServer() {
+    var site = $('new_site').value.trim();
+    var ip = $('new_ip').value.trim();
+    var port = parseInt($('new_port').value || '22', 10);
+    var note = $('new_note').value.trim();
+    if (!site || !ip) { alert('site + IP 都要填'); return; }
+    $('serverAddStatus').textContent = '新增中…';
+    fetch('/api/tsc-servers', {
+      method: 'POST', headers: {'Content-Type':'application/json'},
+      body: JSON.stringify({site: site, ip: ip, port: port, note: note}),
+    })
+      .then(r => r.json().then(d => ({status: r.status, body: d})))
+      .then(({status, body}) => {
+        if (status !== 200) { $('serverAddStatus').textContent = '失敗: ' + body.error; return; }
+        $('serverAddStatus').textContent = '✔ 新增 ' + body.server.site;
+        $('new_site').value = ''; $('new_ip').value = ''; $('new_note').value = '';
+        loadServers();
+      });
+  }
+
+  function editServer(id) {
+    var s = _servers.find(x => x.id == id);
+    if (!s) return;
+    var newSite = prompt('Site:', s.site);
+    if (newSite === null) return;
+    var newIp = prompt('IP:', s.ip);
+    if (newIp === null) return;
+    var newPort = prompt('Port:', s.port);
+    if (newPort === null) return;
+    var newNote = prompt('Note:', s.note || '');
+    if (newNote === null) return;
+    fetch('/api/tsc-servers/' + id, {
+      method: 'PATCH', headers: {'Content-Type':'application/json'},
+      body: JSON.stringify({site: newSite, ip: newIp, port: parseInt(newPort||'22',10), note: newNote}),
+    }).then(r => r.json()).then(d => {
+      if (d.error) { alert(d.error); return; }
+      loadServers();
+    });
+  }
+
+  function delServer(id) {
+    if (!confirm('刪除 server?已保存的快照 row 不會被刪(需個別刪)。')) return;
+    fetch('/api/tsc-servers/' + id, { method: 'DELETE' })
+      .then(r => r.json()).then(() => loadServers());
+  }
+
+  function humanSshError(errMsg) {
+    var s = errMsg || '';
+    if (/timeout/i.test(s))           return ' — 對方 IP/port 沒回應,常見原因:(1) Port 不對(SSH 應該是 22 不是 3000/3030);(2) 這台開發機不在 production 網段,ping 不到 AMR/server;(3) 對方主機關機';
+    if (/AuthenticationException/i.test(s)) return ' — SSH 連上了但帳密不對。檢查 config.ini 內 mcsadmin/密碼';
+    if (/NoValidConnections|refused/i.test(s)) return ' — 對方 IP 通了但這個 port 沒開 SSH。改成 22 試試';
+    if (/No route to host|Network is unreachable/i.test(s)) return ' — 網路走不到這個 IP,可能不在同網段';
+    return '';
+  }
+
+  function testConn() {
+    var sid = $('f_server').value;
+    if (!sid) { alert('請先選 Server'); return; }
+    $('fetchStatus').className = 'status running';
+    $('fetchStatus').textContent = '測試連線中…';
+    fetch('/api/server-logs/test', {
+      method: 'POST', headers: {'Content-Type':'application/json'},
+      body: JSON.stringify({server_id: parseInt(sid,10)}),
+    })
+      .then(r => r.json())
+      .then(d => {
+        if (d.ok) { $('fetchStatus').className='status ok';
+                    $('fetchStatus').textContent = '✔ 連線成功 (' + d.elapsed_ms + 'ms)'; }
+        else { $('fetchStatus').className='status fail';
+               $('fetchStatus').textContent = '✗ ' + (d.error || '未知錯誤') + humanSshError(d.error); }
+      });
+  }
+
+  function fetchArgs() {
+    return {
+      server_id: parseInt($('f_server').value, 10),
+      source: $('f_source').value,
+      date_from: $('f_date_from').value,
+      date_to: $('f_date_to').value,
+    };
+  }
+
+  function previewFiles() {
+    var a = fetchArgs();
+    if (!a.server_id || !a.source || !a.date_from || !a.date_to) {
+      alert('server / 來源 / 日期都要選'); return;
+    }
+    $('fetchStatus').className='status running';
+    $('fetchStatus').textContent = '預覽中…(範圍越大等越久)';
+    $('previewBox').style.display = 'none';
+    fetch('/api/server-logs/list-remote', {
+      method: 'POST', headers: {'Content-Type':'application/json'},
+      body: JSON.stringify(a),
+    })
+      .then(r => r.json().then(d => ({status: r.status, body: d})))
+      .then(({status, body}) => {
+        if (status !== 200) {
+          $('fetchStatus').className='status fail';
+          $('fetchStatus').textContent = '✗ ' + (body.error || 'HTTP '+status) + humanSshError(body.error);
+          return;
+        }
+        $('fetchStatus').className='status ok';
+        $('fetchStatus').textContent = '✔ 預覽成功';
+        $('previewBox').style.display = '';
+        renderPreview(body);
+      });
+  }
+
+  function renderPreview(body) {
+    var days = body.days || [];
+    if (body.kind === 'jcat') {
+      $('previewMeta').innerHTML = '<b>journalctl</b> · ' + days.length + ' 天(每天一個 snapshot)' +
+        '<br><span style="color:var(--text-dim)">' + esc(body.note || '') + '</span>';
+      $('previewFiles').innerHTML = days.map(d =>
+        '<div style="padding:4px 0;border-bottom:1px dashed var(--border);color:var(--text-dim)">' +
+        '<b style="color:var(--accent-ink)">' + esc(d.date) + '</b>  ' +
+        '<code style="font-size:10pt">' + esc(d.command) + '</code></div>'
+      ).join('') || '<div style="color:var(--text-dim);font-style:italic">(範圍內沒有日期)</div>';
+      $('previewSelCount').textContent = '按「全部撈」會逐日執行 (' + days.length + ' 次)';
+      return;
+    }
+    // File kind
+    $('previewMeta').innerHTML =
+      '<b>remote dir:</b> <code>' + esc(body.remote_dir) + '</code>' +
+      '<br><b>today:</b> ' + esc(body.today) + '  ·  <b>範圍:</b> ' + days.length + ' 天  ·  <b>找到:</b> ' + (body.total_files || 0) + ' 檔';
+    if (!body.total_files) {
+      $('previewFiles').innerHTML = '<div style="color:var(--text-dim);font-style:italic">(範圍內沒有匹配的檔案)</div>';
+      $('previewSelCount').textContent = '';
+      return;
+    }
+    $('previewFiles').innerHTML = days.map(d => {
+      if (!d.count) {
+        return '<div style="padding:4px 0;color:var(--text-dim)">' +
+          '<b>' + esc(d.date) + '</b>  <i>(0 檔)</i></div>';
+      }
+      return '<div style="padding:6px 0;border-bottom:1px dashed var(--border)">' +
+        '<div><b style="color:var(--accent-ink)">' + esc(d.date) + '</b> ' +
+          '<span style="color:var(--text-dim)">(' + d.count + ' 檔)</span> ' +
+          '<a href="#" data-day="' + esc(d.date) + '" data-act="daytoggle" style="margin-left:8px;font-size:10pt">全選/取消</a></div>' +
+        d.files.map(f =>
+          '<label style="margin-left:14px"><input type="checkbox" data-date="' + esc(d.date) + '" value="' + esc(f.name) + '" checked> ' +
+          esc(f.name) + '  <span style="color:var(--text-dim)">(' + fmtBytes(f.size) + ')</span></label>'
+        ).join('') +
+        '</div>';
+    }).join('');
+    $('previewFiles').querySelectorAll('input').forEach(cb => cb.addEventListener('change', updateSelCount));
+    $('previewFiles').querySelectorAll('a[data-act="daytoggle"]').forEach(a => {
+      a.addEventListener('click', (e) => {
+        e.preventDefault();
+        var day = a.dataset.day;
+        var cbs = $('previewFiles').querySelectorAll('input[data-date="' + day + '"]');
+        var anyOff = Array.from(cbs).some(x => !x.checked);
+        cbs.forEach(cb => cb.checked = anyOff);
+        updateSelCount();
+      });
+    });
+    updateSelCount();
+  }
+
+  function updateSelCount() {
+    var n = document.querySelectorAll('#previewFiles input:checked').length;
+    $('previewSelCount').textContent = '勾選 ' + n + ' 檔';
+  }
+
+  function doFetch(onlyFiles) {
+    var a = fetchArgs();
+    var note = $('f_note').value.trim();
+    if (!a.server_id || !a.source || !a.date_from || !a.date_to) {
+      alert('server / 來源 / 日期都要選'); return;
+    }
+    // Guard against huge accidental batches
+    var days = 1 + Math.round((new Date(a.date_to) - new Date(a.date_from)) / 86400000);
+    if (days > 7 && !onlyFiles) {
+      if (!confirm('要撈 ' + days + ' 天全部符合的檔案,確定?(檔案可能很多)')) return;
+    }
+    $('fetchStatus').className='status running';
+    $('fetchStatus').textContent = '撈取中…(' + days + ' 天)';
+    var body = Object.assign({}, a);
+    if (note) body.note = note;
+    if (onlyFiles) body.files = onlyFiles;
+    fetch('/api/server-logs/fetch', {
+      method: 'POST', headers: {'Content-Type':'application/json'},
+      body: JSON.stringify(body),
+    })
+      .then(r => r.json().then(d => ({status: r.status, body: d})))
+      .then(({status, body}) => {
+        if (status !== 200) {
+          $('fetchStatus').className='status fail';
+          $('fetchStatus').textContent = '✗ ' + (body.error || 'HTTP '+status) + humanSshError(body.error);
+          return;
+        }
+        $('fetchStatus').className='status ok';
+        $('fetchStatus').textContent = '✔ ' + body.days + ' 天 · 完成 ' + body.success + ' / ' + body.count +
+          ' 檔 · ' + body.elapsed_ms + 'ms';
+        refreshList();
+      });
+  }
+
+  function refreshList() {
+    fetch('/api/server-logs').then(r => r.json()).then(d => {
+      _snaps = d.snapshots || [];
+      var msg = _snaps.length + ' 個快照';
+      if (d.orphans) msg += ' · ⚠ ' + d.orphans + ' 個檔案遺失';
+      $('listSummary').innerHTML = d.orphans ? '<span style="color:var(--warn)">' + esc(msg) + '</span>' : esc(msg);
+      renderSnapList();
+    });
+  }
+
+  function renderSnapList() {
+    var filtSrv = $('filterServer').value;
+    var filtSrc = $('filterSource').value;
+    var rows = _snaps.filter(r => {
+      if (filtSrv && String(r.server_id) !== filtSrv) return false;
+      if (filtSrc && r.source !== filtSrc) return false;
+      return true;
+    });
+    // Group by site + source
+    var groups = {};
+    rows.forEach(r => {
+      var key = r.site + '::' + r.source;
+      (groups[key] = groups[key] || {site: r.site, source: r.source, items: []}).items.push(r);
+    });
+    var keys = Object.keys(groups).sort();
+    if (!keys.length) {
+      $('snapList').innerHTML = '<div style="padding:20px;color:var(--text-dim);font-style:italic;text-align:center">尚無快照</div>';
+      return;
+    }
+    $('snapList').innerHTML = keys.map(k => {
+      var g = groups[k];
+      var totalBytes = g.items.reduce((s, r) => s + (r.size_bytes || 0), 0);
+      return '<div class="snap-block">' +
+        '<div class="head"><h3>' + esc(g.site) + ' · ' + esc(g.source) + '</h3>' +
+          '<span style="font:11pt var(--font-mono);color:var(--text-dim)">' + g.items.length + ' 個 · ' + fmtBytes(totalBytes) + '</span>' +
+        '</div>' +
+        '<div class="snap-row2 head">' +
+          '<div></div><div>#</div><div>Log Date</div><div>Size</div><div>IP</div>' +
+          '<div>Filename / Note</div><div>Fetched</div>' +
+          '<div style="text-align:right">Actions</div>' +
+        '</div>' +
+        g.items.map(r => {
+          var isOrphan = r.on_disk === false;
+          var extra = r.remote_filename ? esc(r.remote_filename) : '<i style="color:var(--text-dim)">(journalctl output)</i>';
+          if (r.note) extra += ' <span style="color:var(--text-dim)">· ' + esc(r.note) + '</span>';
+          return '<div class="snap-row2' + (isOrphan ? ' orphan' : '') + '">' +
+            '<div>' + (isOrphan ? '' : '<input type="checkbox" class="snap-check" value="' + r.id + '">') + '</div>' +
+            '<div style="color:var(--accent-ink);font-weight:600">#' + r.id + '</div>' +
+            '<div>' + esc(r.log_date) + '</div>' +
+            '<div style="color:var(--text-dim);text-align:right">' + fmtBytes(r.size_bytes) + '</div>' +
+            '<div style="color:var(--text-dim)">' + esc(r.ip) + '</div>' +
+            '<div>' + extra + '</div>' +
+            '<div style="color:var(--text-dim)">' + fmtDate(r.fetched_at) + '</div>' +
+            '<div class="actions">' +
+              (isOrphan
+                ? '<button class="btn-secondary" type="button" data-act="del" data-id="' + r.id + '">清除</button>'
+                : '<button class="btn-secondary" type="button" data-act="tosession" data-id="' + r.id + '" title="複製到 /logs 共享 session,讓分析頁可用">→ 分析</button>' +
+                  '<a class="btn-secondary" href="/api/server-logs/' + r.id + '">下載</a>' +
+                  '<button class="btn-secondary" type="button" data-act="del" data-id="' + r.id + '">刪除</button>') +
+            '</div>' +
+          '</div>';
+        }).join('') +
+      '</div>';
+    }).join('');
+    $('snapList').querySelectorAll('button[data-act="del"]').forEach(b => {
+      b.addEventListener('click', () => {
+        if (!confirm('刪除快照 #' + b.dataset.id + '?')) return;
+        fetch('/api/server-logs/' + b.dataset.id, { method: 'DELETE' })
+          .then(r => r.json()).then(() => refreshList());
+      });
+    });
+    $('snapList').querySelectorAll('button[data-act="tosession"]').forEach(b => {
+      b.addEventListener('click', () => sendToSession([parseInt(b.dataset.id, 10)]));
+    });
+    $('snapList').querySelectorAll('.snap-check').forEach(cb => {
+      cb.addEventListener('change', updateSelCount);
+    });
+    updateSelCount();
+  }
+
+  function updateSelCount() {
+    var n = document.querySelectorAll('.snap-check:checked').length;
+    var el = $('selCount');
+    if (el) el.textContent = '已選 ' + n + ' 筆';
+  }
+
+  function sendToSession(ids) {
+    if (!ids || !ids.length) { alert('沒選任何快照'); return; }
+    var origin = $('sendOrigin').value || 'site';
+    $('sendStatus').className = 'status running';
+    $('sendStatus').textContent = '送出中…';
+    fetch('/api/server-logs/to-session', {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({ids: ids, origin: origin}),
+    })
+      .then(r => r.json().then(d => ({status: r.status, body: d})))
+      .then(({status, body}) => {
+        if (status !== 200) {
+          $('sendStatus').className = 'status fail';
+          $('sendStatus').textContent = '✗ ' + (body.error || 'HTTP ' + status);
+          return;
+        }
+        var okN = body.success, tot = body.total;
+        var failed = (body.results || []).filter(r => !r.ok);
+        $('sendStatus').className = failed.length ? 'status fail' : 'status ok';
+        var msg = '✔ ' + okN + '/' + tot + ' 檔已送到 shared logs (origin=' + origin + ')';
+        if (failed.length) msg += ' · ' + failed.length + ' 失敗';
+        $('sendStatus').innerHTML = msg + ' · <a href="/logs">→ /logs 檢查</a> · <a href="/stats#flow">→ 進分析</a>';
+        // Notify other tabs / pages
+        try { window.dispatchEvent(new CustomEvent('tsc-logs-changed')); } catch (e) {}
+        // Uncheck rows
+        document.querySelectorAll('.snap-check:checked').forEach(cb => { cb.checked = false; });
+        $('selAllSnaps').checked = false;
+        updateSelCount();
+        if (failed.length) {
+          console.warn('to-session failures:', failed);
+        }
+      });
+  }
+
+  // Batch controls (declared once, outside renderSnapList)
+  $('selAllSnaps').addEventListener('change', () => {
+    var chk = $('selAllSnaps').checked;
+    document.querySelectorAll('.snap-check').forEach(cb => { cb.checked = chk; });
+    updateSelCount();
+  });
+  $('sendSelectedBtn').addEventListener('click', () => {
+    var ids = Array.from(document.querySelectorAll('.snap-check:checked')).map(cb => parseInt(cb.value, 10));
+    if (!ids.length) { alert('請先勾選要送的快照'); return; }
+    sendToSession(ids);
+  });
+
+  loadServers();
+  refreshList();
+})();
+</script>
+{% endblock %}

@@ -58,7 +58,7 @@
       <span class="cmd">systemctl --user status tsc-tool</span>
     </div>
   </div>
-  <p class="hero-desc">MCS 派令產生、TSC project JSON 檢查與比對、TSC UI log 異常統計。檔案全部在瀏覽器內處理,原檔不動。</p>
+  <p class="hero-desc">MCS 派令產生、TSC project JSON 檢查與比對、TSC UI log 異常統計、車端 raw log 依 Spec 拆解。檔案全部在瀏覽器內處理,原檔不動。</p>
 </div>
 
 <div class="tool-grid">
@@ -75,7 +75,7 @@
 
   <div class="card">
     <div class="card-head"><span class="num">02</span><span class="slug">/check</span></div>
-    <h2>檢查重複設定 · 新舊專案比對</h2>
+    <h2>專案檢查</h2>
     <p>掃描 workstations 找出重複的 <code>id</code> / <code>portID</code>,並可刪除匯出;或比對兩版 project JSON 的 workstations、vehicles、paths、graph 與 settings。</p>
     <div class="io">
       <span>輸入 <b>TSC project .json</b></span>
@@ -89,13 +89,96 @@
 
   <div class="card">
     <div class="card-head"><span class="num">03</span><span class="slug">/stats</span></div>
-    <h2>異常統計</h2>
-    <p>解析 TSC UI log 的 <code>[ALARM]</code> 事件,依 Code / SubCode 彙總、畫出時間軸,並列出影響的 device。</p>
+    <h2>派令 / 異常統計</h2>
+    <p>同頁面切換八種分析:<br>
+    <b>派令統計</b> — 上傳 log,解析 <code>[TransferInitiated]</code> / <code>[TransferCompleted]</code> / <code>[TransferCancelCompleted]</code>,算成功率、每小時平均、最大 1 hr。<br>
+    <b>異常統計</b> — 上傳 log,解析 <code>[ALARM]</code>,依 Code / SubCode 彙總、畫時間軸。<br>
+    <b>派令流量</b> — <code>acsbridge.log*</code> / <code>tsc.log*</code> / <code>Gyro_tsc.log*</code>,看跨天派令量、生命週期、Port 熱度、AGV 分派公平性、Alarm TOP。<br>
+    <b>Erack API</b> — <code>erack_api_logger.log*</code> + <code>error.log*</code>,看 API 成功率、Unit / Path / Host 熱度、ConnectTimeout 明細。<br>
+    <b>系統 / 錯誤</b> — <code>error.log*</code> + <code>db-error*.log</code> + <code>backup_cron.log</code> + <code>put_log_to_sftp.log*</code>,看例外類型 TOP、bug 熱點 (file:function)、DB 錯誤、備份/SFTP 健康。<br>
+    <b>設定快照</b> — <code>*Settings.txt</code> 兩版並排比對,list 型顯示 added/removed/modified,dict 型顯示 path-based diff。<br>
+    <b>車隊健康</b> — <code>ASEK-*.jsonl</code> / <code>A010.log*</code> / <code>state-*.jsonl</code>,看每台 robot 的 wheel 磨耗 delta、vibration RMS/peak、訊息在線率。<br>
+    <b>MQTT 連線</b> — <code>flood.log*</code> / <code>disconnect.log*</code> / <code>vibration.log*</code> / <code>state-*.jsonl</code>,看 flood pairing、watchdog 恢復、缺震動 AGV、per-topic 訊息速率。</p>
     <div class="io">
-      <span>輸入 <b>.log / .txt</b> (多檔)</span>
-      <span>輸出 <b>alarm_stats.csv</b></span>
+      <span>輸入 <b>.log / .txt</b> (多檔上傳或 shared logs)</span>
+      <span>輸出 <b>dispatch_stats.csv · alarm_stats.csv</b></span>
     </div>
-    <div class="links"><a href="/stats"><button class="btn-secondary" type="button">開啟 →</button></a></div>
+    <div class="links">
+      <a href="/stats"><button class="btn-secondary" type="button">派令統計 →</button></a>
+      <a href="/stats#alarm"><button class="btn-secondary" type="button">異常統計 →</button></a>
+      <a href="/stats#flow"><button class="btn-secondary" type="button">派令流量 →</button></a>
+      <a href="/stats#erack"><button class="btn-secondary" type="button">Erack API →</button></a>
+      <a href="/stats#system"><button class="btn-secondary" type="button">系統 / 錯誤 →</button></a>
+      <a href="/stats#settings"><button class="btn-secondary" type="button">設定快照 →</button></a>
+      <a href="/stats#fleet"><button class="btn-secondary" type="button">車隊健康 →</button></a>
+      <a href="/stats#mqtt"><button class="btn-secondary" type="button">MQTT 連線 →</button></a>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-head"><span class="num">04</span><span class="slug">/vehicle</span></div>
+    <h2>車端 Log</h2>
+    <p>上傳車端 raw log,依 TSC/AGVL Spec 版本自動拆解每個 packet 的欄位,不用再手動數第幾個 byte。支援多個 Spec 版本切換。</p>
+    <div class="io">
+      <span>輸入 <b>Gyro_*_raw.log</b> (多檔)</span>
+      <span>輸出 <b>逐 packet 欄位解讀 · payload 複製</b></span>
+    </div>
+    <div class="links"><a href="/vehicle"><button class="btn-secondary" type="button">開啟 →</button></a></div>
+  </div>
+
+  <div class="card">
+    <div class="card-head"><span class="num">05</span><span class="slug">/projects</span></div>
+    <h2>專案快照</h2>
+    <p>不同廠(<code>ASE_M1</code>、<code>K11</code>、<code>L4</code> 等)的專案版本歸類保存,附上傳日期與 label。任何時候可一鍵回滾到 <code>project/</code>,回滾前系統會自動把當前 <code>project/</code> 存成新快照,不會遺失現行內容。</p>
+    <div class="io">
+      <span>輸入 <b>JSON / CSV / PNG</b> (整個專案的檔)</span>
+      <span>存到 <b>projects/&lt;id&gt;/</b> · 記錄在 DB</span>
+    </div>
+    <div class="links"><a href="/projects"><button class="btn-secondary" type="button">開啟 →</button></a></div>
+  </div>
+
+  <div class="card">
+    <div class="card-head"><span class="num">06</span><span class="slug">/server-logs</span></div>
+    <h2>TSC Server 遠端 Log</h2>
+    <p>網頁登記 server IP,選來源 (<code>UI_Mgmt/log</code>、<code>tsc/log</code>、<code>acsbridge_K11/log</code>、<code>acsbridge_Status/log</code>、<code>journalctl tsc</code>、<code>journalctl UI_Mgmt</code>) + 日期範圍,SSH 進去撈檔到 DB。密碼由 <code>config.ini</code> 讀,不由網頁傳。撈完可一鍵送到 shared logs 供分析頁使用。</p>
+    <div class="io">
+      <span>來源 <b>網頁登記多台 server 的 IP</b></span>
+      <span>存到 <b>server_logs/&lt;id&gt;.log</b> + DB</span>
+    </div>
+    <div class="links"><a href="/server-logs"><button class="btn-secondary" type="button">開啟 →</button></a></div>
+  </div>
+
+  <div class="card">
+    <div class="card-head"><span class="num">07</span><span class="slug">/routemaps</span></div>
+    <h2>AMR routemap.json</h2>
+    <p>從 <code>project/*_vehicles.csv</code> 讀車輛 IP 清單,SSH 連進每台 AMR (<code>gyro@&lt;ip&gt;</code>) 抓 <code>~/car_info/json/routemap.json</code> 存到 DB。可測試連線、批次撈取、下載、刪除,記錄下載時間。</p>
+    <div class="io">
+      <span>來源 <b>vehicles.csv 內每台 IP</b></span>
+      <span>存到 <b>routemaps/&lt;id&gt;.json</b> · DB 記錄 fetched_at</span>
+    </div>
+    <div class="links"><a href="/routemaps"><button class="btn-secondary" type="button">開啟 →</button></a></div>
+  </div>
+
+  <div class="card">
+    <div class="card-head"><span class="num">08</span><span class="slug">/logs</span></div>
+    <h2>Shared Logs</h2>
+    <p>一次把整個 <code>log/</code> 拖進來,server 端依檔名自動分類存 session。之後 <b>派令流量</b> / (後續 Erack / 系統 / 設定 / 車隊 / MQTT 分析) 都直接讀,不用每頁重上傳。cookie 保留 2 週。</p>
+    <div class="io">
+      <span>輸入 <b>整個 log/ 目錄</b> (任何檔名系統會自動分類)</span>
+      <span>共用 <b>session cookie</b> · 各頁自動讀取</span>
+    </div>
+    <div class="links"><a href="/logs"><button class="btn-secondary" type="button">開啟 →</button></a></div>
+  </div>
+
+  <div class="card">
+    <div class="card-head"><span class="num">09</span><span class="slug">/acceptance</span></div>
+    <h2>驗收清單</h2>
+    <p>每次 TSC / acsbridge 更新後建立一筆驗收紀錄 (版本 + 時間),逐項勾選 通過 / 失敗 / N/A。acsbridge 涵蓋 S020 各 CEID 事件、A0xx / R007 / S0xx 指令與 <code>config.py</code> 設定 (可 SSH 撈檔對照);可從共享 LOGS 統計每個事件出現筆數,並對照上次驗收結果找出退化。</p>
+    <div class="io">
+      <span>清單 <b>可自訂範本</b> · 預設依實際 log 事件建立</span>
+      <span>存到 <b>DB</b> · 保留每次驗收紀錄</span>
+    </div>
+    <div class="links"><a href="/acceptance"><button class="btn-secondary" type="button">開啟 →</button></a></div>
   </div>
 </div>
 

@@ -1,0 +1,1312 @@
+{% extends '_base.html' %}
+{% block title %}TSC TOOL — 驗收清單{% endblock %}
+
+{% block extra_styles %}
+<style>
+  .tabs { display: flex; gap: 6px; margin: 8px 0 -1px; border-bottom: 1px solid var(--border); }
+  .tab-btn { background: transparent; color: var(--text-dim); border: 1px solid var(--border);
+             border-bottom: 0; padding: 10px 26px; cursor: pointer; font: 500 12pt var(--font-heading);
+             letter-spacing: 0.03em; }
+  .tab-btn.active { background: var(--bg); color: var(--text); position: relative; top: 1px;
+                    box-shadow: inset 0 3px 0 var(--accent); }
+  .tab-btn:hover:not(.active) { color: var(--text); background: var(--bg-chip); }
+
+  .form-grid { display: grid; grid-template-columns: 90px 1fr 90px 1fr; gap: 12px 16px; align-items: center; max-width: 1100px; }
+  .form-grid label { margin: 0; font-size: 12pt; color: var(--text-dim); }
+  .form-grid input[type=text] { width: 100%; padding: 7px 10px; font: 11.5pt var(--font-mono); }
+  .msg { margin-left: 14px; color: var(--text-dim); font: 11pt var(--font-mono); }
+  .msg.err { color: var(--warn); }
+  .dim { color: var(--text-dim); }
+
+  .grid-wrap { overflow-x: auto; }
+  .g-head { color: var(--text-dim); font: 600 10pt var(--font-body); letter-spacing: 0.06em; text-transform: uppercase; border-bottom: 1px solid var(--text) !important; background: transparent !important; box-shadow: none !important; }
+  .empty-row { padding: 20px; color: var(--text-dim); font-style: italic; text-align: center; }
+
+  /* Step 2 run list */
+  .run-row { display: grid; grid-template-columns: 60px 1.4fr 1fr 1fr 140px 140px 210px 80px 150px; gap: 12px;
+             padding: 9px 14px; border-bottom: 1px solid var(--border); align-items: center; font: 11pt var(--font-mono); min-width: 1150px; }
+  .run-row.picked { background: var(--bg-chip); box-shadow: inset 3px 0 0 var(--accent); }
+  .run-row .id { color: var(--accent-ink); font-weight: 600; }
+  .run-row .ver { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .run-row .date { color: var(--text-dim); font-size: 10.5pt; }
+  .run-row .actions { display: flex; gap: 6px; justify-content: flex-end; }
+  .run-row .actions button { padding: 4px 12px; font-size: 10.5pt; }
+  .pbar { display: inline-flex; width: 110px; height: 8px; background: #e2e2e4; vertical-align: 1px; margin-right: 8px; }
+  .pbar i { display: block; height: 100%; }
+  .pbar i.p { background: var(--ok); } .pbar i.f { background: var(--warn); } .pbar i.n { background: #a8a8ab; }
+  .badge { display: inline-block; padding: 1px 9px; font: 600 10pt var(--font-heading); letter-spacing: 0.06em; }
+  .badge.open { background: var(--bg-chip); color: var(--accent-ink); }
+  .badge.pass { background: #e3f1e7; color: var(--ok); }
+  .badge.fail { background: #f8e6e2; color: var(--warn); }
+  .badge.partial { background: #f6efd9; color: var(--warning); }
+
+  /* Step 3 run detail */
+  .run-meta { display: grid; grid-template-columns: 70px 1fr 70px 1fr 70px 1fr; gap: 10px 14px; align-items: center; max-width: 1300px; margin-bottom: 14px; }
+  .run-meta .k { color: var(--text-dim); font-size: 11pt; }
+  .run-meta .v { font: 11.5pt var(--font-mono); }
+  .run-meta input[type=text] { width: 100%; padding: 5px 8px; font: 11.5pt var(--font-mono); }
+  .run-bar { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; padding: 12px 0; border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); }
+  .run-progress { font: 11.5pt var(--font-mono); display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+  .run-progress .pbar { width: 220px; height: 10px; }
+  .run-progress .c-pass { color: var(--ok); } .run-progress .c-fail { color: var(--warn); }
+  .run-actions { margin-left: auto; display: flex; gap: 8px; }
+  .filter-row { display: flex; align-items: center; gap: 10px; margin: 14px 0 6px; font-size: 11.5pt; color: var(--text-dim); }
+  .filter-row select { padding: 4px 8px; font: 11pt var(--font-mono); }
+  .ev-info { margin-top: 8px; font: 10.5pt var(--font-mono); color: var(--text-dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+  .sync-bar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 12px; padding: 8px 14px;
+              border: 1px solid var(--accent); background: var(--bg-chip); font-size: 11.5pt; }
+  .sync-bar .sync-list { font: 10.5pt var(--font-mono); color: var(--text-dim); }
+  .sync-bar button { margin-left: auto; padding: 4px 14px; font-size: 11pt; }
+  .cfg-box { margin-top: 12px; border: 1px solid var(--border); padding: 10px 14px; }
+  .cfg-bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .cfg-bar select { padding: 4px 8px; font: 11pt var(--font-mono); }
+  .cfg-bar button { padding: 4px 14px; font-size: 11pt; }
+  .cfg-bar input[type=date] { padding: 3px 6px; font: 11pt var(--font-mono); }
+  .cfg-row { margin-top: 8px; padding-top: 8px; border-top: 1px dashed var(--border); }
+  .cfg-box .row-k { width: 5.5em; }
+  .cfg-box .ev-info { margin: 4px 0 0 calc(5.5em + 10px); }
+  .cfg-add { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 8px; padding-top: 8px; border-top: 1px dashed var(--border); }
+  .cfg-add input[type=text] { width: 190px; padding: 4px 8px; font: 11pt var(--font-mono); }
+  .cfg-add input[type=number] { width: 80px; padding: 4px 8px; font: 11pt var(--font-mono); }
+  .cfg-add button { padding: 4px 14px; font-size: 11pt; }
+  .cfg-view { margin-top: 10px; }
+  .cfg-view input[type=text] { width: 320px; padding: 4px 8px; font: 11pt var(--font-mono); }
+  .cfg-pre { position: relative; margin: 8px 0 0; max-height: 520px; overflow: auto; padding: 8px 0;
+             background: var(--code-bg); color: var(--code-text); font: 10.5pt/1.5 var(--font-mono); }
+  .cfg-pre .l { display: block; padding-right: 12px; white-space: pre; }
+  .cfg-pre .l.hit { background: #f6efd9; }
+  .cfg-pre .ln { display: inline-block; width: 4.5em; padding-right: 14px; text-align: right; color: var(--text-dim); user-select: none; }
+
+  .cat-block { margin: 16px 0 4px; }
+  .cat-head { display: flex; align-items: baseline; gap: 14px; padding: 6px 14px; background: var(--bg-chip); border-bottom: 1px solid var(--border); }
+  .cat-head h3 { margin: 0; font-size: 14pt; }
+  .cat-head .n { font: 10.5pt var(--font-mono); color: var(--text-dim); }
+  .res-row { display: grid; grid-template-columns: 150px 1fr 80px 56px 236px 200px 104px 90px; gap: 12px;
+             padding: 8px 14px; border-bottom: 1px solid var(--border); align-items: center; min-width: 1250px; }
+  .res-row .key code { font-size: 10.5pt; }
+  code.lk { display: inline-block; max-width: 100%; overflow-wrap: anywhere; }   /* S020:TSCPauseInitiated wraps after the colon */
+  .res-row .key code.lk.long, code.lk.long { font-size: 9pt; }
+  .res-row .t { font-weight: 500; }
+  .res-row .e { font-size: 10.5pt; color: var(--text-dim); margin-top: 2px; }
+  .res-row .num { font: 11pt var(--font-mono); text-align: right; }
+  .res-row .num .zero { color: var(--warn); font-weight: 600; }
+  .res-row .prev { font: 11pt var(--font-mono); text-align: center; }
+  .res-row .when { font: 10pt var(--font-mono); color: var(--text-dim); }
+  .res-row input.note { width: 100%; padding: 4px 8px; font: 10.5pt var(--font-body); }
+  .res-row.r-pass { box-shadow: inset 3px 0 0 var(--ok); }
+  .res-row.r-fail { background: #f8e6e2; box-shadow: inset 3px 0 0 var(--warn); }
+  .res-row.r-na .t { color: var(--text-dim); }
+  .ev-btn { width: 100%; padding: 3px 8px; font-size: 10pt; background: transparent; color: var(--text-dim); border: 1px solid var(--border-input); }
+  .ev-btn:hover:not(:disabled) { background: rgba(29,31,32,0.07); color: var(--text); border-color: var(--border-input); }
+  .ev-btn.has { color: var(--text); border-color: var(--text-dim); }
+  .ev-btn.good { color: var(--ok); border-color: var(--ok); }
+  .ev-btn.bad { color: var(--warn); border-color: var(--warn); }
+  .ev-btn.open { box-shadow: inset 0 -2px 0 var(--accent); }
+  .paste-panel { padding: 8px 14px 12px; border-bottom: 1px solid var(--border); background: rgba(89,128,166,0.05); min-width: 1250px; }
+  .pp-cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; }
+  .pp-cols.single { grid-template-columns: minmax(0, 1fr); }
+  .pp-label { font: 600 10pt var(--font-body); letter-spacing: 0.04em; color: var(--text-dim); margin-bottom: 4px; }
+  .pp-label .dim { font-weight: 400; letter-spacing: 0; }
+  .pp-col.sample .lg-view { background: #eef3f8; border-color: rgba(89,128,166,0.35); }
+  .paste-panel textarea { width: 100%; min-height: 110px; padding: 6px 8px; font: 10pt/1.45 var(--font-mono); resize: vertical;
+                          white-space: pre-wrap; word-break: break-all;
+                          background: var(--bg-input); color: var(--text); border: 1px solid var(--border); border-radius: 0; }
+  .paste-panel textarea:focus { outline: none; border-color: var(--accent); }
+  .paste-info { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; margin-top: 6px; font: 10.5pt var(--font-mono); color: var(--text-dim); }
+  .paste-info .pi-actions { margin-left: auto; display: flex; gap: 8px; }
+  .paste-info button { padding: 3px 12px; font-size: 10pt; }
+  .mode-btns { display: inline-flex; }
+  .mode-btns button { background: transparent; color: var(--text-dim); border: 1px solid var(--border-input); }
+  .mode-btns button + button { border-left: 0; }
+  .mode-btns button:hover:not(.on) { background: rgba(29,31,32,0.07); color: var(--text); border-color: var(--border-input); }
+  .mode-btns button.on, .mode-btns button.on:hover { background: var(--accent-deep); border-color: var(--accent-deep); color: var(--bg); }
+  .lg-view { max-height: 460px; overflow: auto; padding: 2px 0; background: var(--bg-input); border: 1px solid var(--border); }
+  .lg-line { position: relative; padding: 7px 10px; border-bottom: 1px dashed var(--border); }
+  .lg-line:last-child { border-bottom: 0; }
+  .lg-no { display: inline-block; min-width: 1.9em; margin-right: 6px; padding: 0 4px; text-align: center;
+           font: 600 9.5pt/1.5 var(--font-mono); color: var(--bg); background: var(--text-dim); }
+  .pp-col.sample .lg-no { background: var(--accent); }
+  .lg-del { position: absolute; top: 4px; right: 6px; padding: 0 8px; font: 600 12pt/1.4 var(--font-body);
+            background: transparent; color: var(--text-dim); border: 1px solid transparent; }
+  .lg-del:hover:not(:disabled) { background: transparent; color: var(--warn); border-color: var(--warn); }
+  .lg-line.deletable .lg-head { padding-right: 30px; }
+  .paste-panel textarea.add-line { min-height: 0; height: 54px; margin-top: 6px; background: #fff; border: 1px dashed var(--accent); }
+  .paste-panel textarea.add-line:focus { border-style: solid; }
+  .lg-head { font: 10pt/1.4 var(--font-mono); word-break: break-all; }
+  .lg-head .ts { color: var(--accent-ink); font-weight: 600; }
+  .lg-head .mid { color: var(--text-dim); }
+  .lg-body { margin: 4px 0 0 2ch; font: 10pt/1.45 var(--font-mono); white-space: pre-wrap; word-break: break-all; color: var(--code-text); }
+  .lg-body b { color: var(--accent-deep); }
+  .regress { display: inline-block; margin-left: 8px; padding: 0 7px; background: var(--warn); color: var(--bg); font: 600 9pt var(--font-heading); letter-spacing: 0.06em; vertical-align: 1px; }
+
+  .seg { display: inline-flex; }
+  .seg button { background: transparent; color: var(--text-dim); border: 1px solid var(--border-input); padding: 4px 12px; font-size: 10.5pt; }
+  .seg button + button { border-left: 0; }
+  .seg button:hover:not(:disabled):not(.on) { background: rgba(29,31,32,0.07); color: var(--text); border-color: var(--border-input); }
+  .seg button.on.v-pass { background: var(--ok); border-color: var(--ok); color: var(--bg); }
+  .seg button.on.v-fail { background: var(--warn); border-color: var(--warn); color: var(--bg); }
+  .seg button.on.v-na { background: var(--text-dim); border-color: var(--text-dim); color: var(--bg); }
+  .seg button:disabled { opacity: 0.6; }
+
+  /* Step 4 template */
+  .tpl-head { display: flex; align-items: center; gap: 14px; }
+  .item-row { display: grid; grid-template-columns: 70px 170px 160px 1fr 1fr 50px 150px; gap: 10px;
+              padding: 7px 14px; border-bottom: 1px solid var(--border); align-items: center; font-size: 11pt; min-width: 1150px; }
+  .item-row.off { opacity: 0.5; }
+  .item-row .num { font-family: var(--font-mono); color: var(--text-dim); }
+  .item-row .e { color: var(--text-dim); font-size: 10.5pt; }
+  .item-row input[type=text], .item-row input[type=number] { width: 100%; padding: 4px 8px; font: 10.5pt var(--font-mono); }
+  .item-row .actions { display: flex; gap: 6px; justify-content: flex-end; }
+  .item-row .actions button { padding: 3px 10px; font-size: 10pt; }
+  .item-row.add { background: rgba(89,128,166,0.06); }
+  .item-sample { grid-column: 1 / -1; }
+  .item-sample textarea { width: 100%; min-height: 80px; padding: 6px 8px; font: 10pt/1.45 var(--font-mono); resize: vertical;
+                          white-space: pre-wrap; word-break: break-all;
+                          background: var(--bg-input); color: var(--text); border: 1px solid var(--border); border-radius: 0; }
+  .item-sample textarea:focus { outline: none; border-color: var(--accent); }
+  .tag-sample { display: inline-block; margin-left: 6px; padding: 0 6px; font: 600 9pt var(--font-heading); letter-spacing: 0.04em;
+                color: var(--accent-ink); border: 1px solid var(--accent); vertical-align: 1px; }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="page-hero">
+  <div class="breadcrumb"><span class="no">09</span>ACCEPTANCE CHECKLIST</div>
+  <div class="hero-row">
+    <h1>驗收清單</h1>
+    <span class="page-slug">/acceptance</span>
+  </div>
+  <p class="hero-desc">
+    每次 TSC / acsbridge 更新後建立一筆驗收紀錄 (版本 + 時間),逐項勾選 <b>通過 / 失敗 / N/A</b>。
+    「從 LOGS 比對」會統計 <a href="/logs">共享 LOGS</a> 中每個事件出現的筆數 (0 筆會標紅),「上次」欄對照前一次驗收,上次通過這次失敗會標 <span class="regress" style="margin:0">退化</span>。
+    acsbridge 的 <code>config.py</code> 可從 <a href="/server-logs">Server Log</a> 登記的 server 撈檔,在驗收項目上方對照勾選。
+  </p>
+</div>
+
+<div class="tabs" id="compTabs">
+  <button type="button" class="tab-btn" data-comp="tsc">TSC</button>
+  <button type="button" class="tab-btn" data-comp="acsbridge">ACSBRIDGE</button>
+</div>
+
+<div class="card">
+  <h2>Step 1. 新增驗收</h2>
+  <div class="form-grid">
+    <label for="newVersion">版本 *</label>
+    <input type="text" id="newVersion" list="dlVersion">
+    <label for="newSite">Site</label>
+    <input type="text" id="newSite" list="dlSite" placeholder="例如 K11 / ASE_M1">
+    <label for="newTester">驗收人</label>
+    <input type="text" id="newTester" list="dlTester">
+    <label for="newNote">備註</label>
+    <input type="text" id="newNote" placeholder="本次更新內容 / 測試環境">
+  </div>
+  <datalist id="dlVersion"></datalist><datalist id="dlSite"></datalist><datalist id="dlTester"></datalist>
+  <div class="row" style="margin-top:14px">
+    <button type="button" id="createBtn">建立驗收</button>
+    <span class="msg" id="createMsg"></span>
+  </div>
+</div>
+
+<div class="card">
+  <h2>Step 2. 驗收紀錄 <span class="msg" id="runsSummary" style="margin-left:auto"></span></h2>
+  <div class="grid-wrap">
+    <div class="run-row g-head">
+      <div>#</div><div>版本</div><div>Site</div><div>驗收人</div><div>建立時間</div><div>完成時間</div><div>進度</div><div>結果</div><div></div>
+    </div>
+    <div id="runList"></div>
+  </div>
+</div>
+
+<div class="card" id="runCard" style="display:none">
+  <h2>Step 3. 驗收項目 <span class="msg" id="runTag"></span></h2>
+  <div class="run-meta" id="runMeta"></div>
+  <div class="run-bar">
+    <div class="run-progress" id="runProgress"></div>
+    <div class="run-actions">
+      <button type="button" class="btn-secondary" id="csvBtn">匯出 CSV</button>
+      <button type="button" id="closeBtn">完成驗收</button>
+    </div>
+  </div>
+  <div class="sync-bar" id="syncBar" style="display:none"></div>
+  <div class="cfg-box" id="srvBox">
+    <div class="cfg-bar">
+      <b class="row-k">Server</b>
+      <select id="cfgServer" title="與 Server Log 頁共用的 server 清單,SSH 帳密讀 config.ini"></select>
+      <button type="button" class="btn-secondary" id="cfgAddToggle">＋ 新增 server</button>
+      <button type="button" class="btn-secondary" id="cfgTestBtn">測試連線</button>
+      <span class="msg" id="srvMsg"></span>
+    </div>
+    <div class="cfg-add" id="cfgAdd" style="display:none">
+      <input type="text" id="cfgNewSite" placeholder="Site (如 K11)">
+      <input type="text" id="cfgNewIp" placeholder="IP (如 10.19.56.124)">
+      <input type="number" id="cfgNewPort" value="22" min="1" max="65535" title="SSH port,幾乎都是 22 (不是 TSC UI 的 3000/3030)">
+      <button type="button" id="cfgAddBtn">新增</button>
+      <span class="msg" id="cfgAddMsg">只登記 IP,SSH 帳密讀 config.ini;與 Server Log 頁共用同一份清單</span>
+    </div>
+    <div class="cfg-bar cfg-row">
+      <b class="row-k">Log 比對</b><code id="evPath"></code>
+      <input type="date" id="evFrom" title="log 日期 (起)"><span class="dim">~</span><input type="date" id="evTo" title="log 日期 (迄),今天 = 正在寫的 .log">
+      <button type="button" class="btn-secondary" id="evServerBtn" title="SSH 讀 server 上這幾天的 log:統計筆數,並把每項最新一組 log 貼進「驗收 log」(已貼的不覆蓋)">從 server 撈取</button>
+      <span class="dim">或</span>
+      <button type="button" class="btn-secondary" id="evUploadBtn" title="選本機的 log 檔 (可多選,.gz 也可以):統計筆數並自動貼 log 證據,檔案不保存">匯入 log 檔</button>
+      <input type="file" id="evFile" multiple style="display:none">
+      <button type="button" class="btn-secondary" id="evidenceBtn" title="統計 /logs 頁已上傳的共享 LOGS">共享 LOGS</button>
+      <span class="msg" id="evMsg"></span>
+    </div>
+    <div class="ev-info" id="evInfo"></div>
+    <div class="cfg-bar cfg-row" id="cfgRow">
+      <b class="row-k">Config 檔</b><code id="cfgPath"></code>
+      <button type="button" class="btn-secondary" id="cfgFetchBtn" title="SSH 讀 config 檔存到這筆驗收,並把每個 Config 項目相關的設定行貼進「驗收 log」(手動貼的不覆蓋)">從 server 撈取</button>
+      <span class="msg" id="cfgMsg"></span>
+      <button type="button" class="btn-secondary" id="cfgToggle" style="margin-left:auto" disabled>顯示內容</button>
+    </div>
+    <div class="cfg-view" id="cfgView" style="display:none">
+      <input type="text" id="cfgFind" placeholder="搜尋,例如 test_type">
+      <span class="msg" id="cfgHits"></span>
+      <pre class="cfg-pre" id="cfgPre"></pre>
+    </div>
+  </div>
+  <div class="filter-row">
+    顯示
+    <select id="resFilter">
+      <option value="all">全部</option>
+      <option value="pending">未驗</option>
+      <option value="fail">失敗</option>
+      <option value="regress">退化</option>
+      <option value="zero">Log 0 筆</option>
+      <option value="nolog">已通過但沒貼 log</option>
+    </select>
+    <span class="msg" id="runMsg"></span>
+  </div>
+  <div class="grid-wrap">
+    <div class="res-row g-head">
+      <div>Log Key</div><div>項目 / 驗收標準</div><div style="text-align:right">Log 筆數</div><div style="text-align:center">上次</div><div>結果</div><div>備註</div><div>Log 證據</div><div>勾選時間</div>
+    </div>
+    <div id="resultList"></div>
+  </div>
+</div>
+
+<div class="card">
+  <h2>Step 4. 清單範本 <span class="msg" id="tplSummary"></span></h2>
+  <div class="tpl-head">
+    <span class="small" style="margin:0">修改只影響之後新建的驗收,已建立的紀錄保留當時的項目內容。Log key:acsbridge 用 <code>CMD_ID</code> 或 <code>S020:CEID</code>;TSC 用 S6F11 事件名,結尾 <code>*</code> 為前綴比對。</span>
+    <button type="button" class="btn-secondary" id="tplToggle" style="margin-left:auto">展開</button>
+  </div>
+  <div class="grid-wrap" id="tplBody" style="display:none;margin-top:12px">
+    <div class="item-row g-head">
+      <div>排序</div><div>分類</div><div>Log Key</div><div>項目</div><div>驗收標準</div><div>啟用</div><div></div>
+    </div>
+    <div class="item-row add">
+      <div><input type="number" id="addSort" placeholder="自動"></div>
+      <div><input type="text" id="addCat" list="dlCat" placeholder="分類 *"></div>
+      <div><input type="text" id="addKey" placeholder="選填"></div>
+      <div><input type="text" id="addTitle" placeholder="項目 *"></div>
+      <div><input type="text" id="addExpected" placeholder="驗收標準"></div>
+      <div></div>
+      <div class="actions"><button type="button" id="addBtn">新增</button></div>
+      <div class="item-sample"><textarea id="addSample" spellcheck="false" placeholder="Spec (選填) — 訊息格式,可直接貼 log 行 (log 時間會自動去掉),驗收時顯示在貼 log 旁邊供比對"></textarea></div>
+    </div>
+    <datalist id="dlCat"></datalist>
+    <div id="itemList"></div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function () {
+  var $ = function (id) { return document.getElementById(id); };
+  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+  function fmtDate(iso) { return iso ? iso.slice(0, 16).replace('T', ' ') : '—'; }
+  function api(method, url, body) {
+    var opt = { method: method };
+    if (body !== undefined) { opt.headers = { 'Content-Type': 'application/json' }; opt.body = JSON.stringify(body); }
+    return fetch(url, opt).then(r => r.json().then(j => {
+      if (!r.ok) throw new Error(j.error || ('HTTP ' + r.status));
+      return j;
+    }));
+  }
+  // S020:0:TSCPauseInitiated → "S020:0": the CEID as logged; the event name
+  // that tells CEID-0 events apart stays in the tooltip
+  function keyHtml(k) {
+    var m = /^(S020:\d+):(.+)$/.exec(k);
+    if (m) return '<code class="lk" title="' + esc(k) + '">' + esc(m[1]) + '</code>';
+    return '<code class="lk' + (k.length > 16 ? ' long' : '') + '">' + esc(k).replace(':', ':<wbr>') + '</code>';
+  }
+  function setMsg(id, text, isErr) { var el = $(id); el.textContent = text || ''; el.className = 'msg' + (isErr ? ' err' : ''); }
+
+  var COMPS = ['tsc', 'acsbridge'];
+  var VERSION_HINT = { tsc: '例如 8.36.15_WB_261113_1 (version.txt)', acsbridge: '例如 acsbridge 發布版本號' };
+  var RESULT_LABEL = { pass: '✓ 通過', fail: '✗ 失敗', na: 'N/A' };
+  var state = { comp: 'tsc', items: [], runs: [], run: null, results: [], prev: null, prevResults: {},
+                config: null, configPath: null, cfgLines: [], pasteOpen: {}, pasteMode: {}, editing: null };
+  var servers = null;   // /api/tsc-servers, loaded when a run opens
+
+  // ---------- component tabs (#tsc, #acsbridge/<runId>) ----------
+  $('compTabs').addEventListener('click', e => {
+    var b = e.target.closest('.tab-btn');
+    if (b && b.dataset.comp !== state.comp) setComp(b.dataset.comp, null);
+  });
+
+  function setHash() {
+    history.replaceState(null, '', '#' + state.comp + (state.run ? '/' + state.run.id : ''));
+  }
+
+  function setComp(comp, runId) {
+    state.comp = comp;
+    state.run = null;
+    state.editing = null;
+    $('runCard').style.display = 'none';
+    document.querySelectorAll('.tab-btn').forEach(b => b.classList.toggle('active', b.dataset.comp === comp));
+    $('newVersion').placeholder = VERSION_HINT[comp];
+    setHash();
+    loadItems();
+    loadRuns().then(() => { if (runId) openRun(runId); });
+  }
+
+  // ---------- Step 1 / 2: runs ----------
+  function runStatus(r) {
+    var pending = r.n_total - r.n_pass - r.n_fail - r.n_na;
+    if (!r.closed_at) return { cls: 'open', text: '進行中' };
+    if (r.n_fail) return { cls: 'fail', text: '不通過' };
+    if (pending) return { cls: 'partial', text: '未完成' };
+    return { cls: 'pass', text: '通過' };
+  }
+
+  function barHtml(r) {
+    var t = r.n_total || 1;
+    function seg(n, cls) { return n ? '<i class="' + cls + '" style="width:' + (n * 100 / t) + '%"></i>' : ''; }
+    return '<span class="pbar">' + seg(r.n_pass, 'p') + seg(r.n_fail, 'f') + seg(r.n_na, 'n') + '</span>';
+  }
+
+  function fillDatalist(id, values) {
+    var seen = {};
+    $(id).innerHTML = values.filter(v => v && !seen[v] && (seen[v] = 1)).map(v => '<option value="' + esc(v) + '">').join('');
+  }
+
+  function loadRuns() {
+    return api('GET', '/api/acceptance/runs?component=' + state.comp).then(d => {
+      state.runs = d.runs || [];
+      fillDatalist('dlVersion', state.runs.map(r => r.version));
+      fillDatalist('dlSite', state.runs.map(r => r.site));
+      fillDatalist('dlTester', state.runs.map(r => r.tester));
+      renderRuns();
+    }).catch(e => setMsg('runsSummary', '讀取失敗: ' + e.message, true));
+  }
+
+  function renderRuns() {
+    var runs = state.runs;
+    var closed = runs.filter(r => r.closed_at);
+    setMsg('runsSummary', runs.length + ' 筆紀錄 · ' + closed.filter(r => runStatus(r).cls === 'pass').length + ' 通過 / ' + closed.length + ' 已完成');
+    if (!runs.length) {
+      $('runList').innerHTML = '<div class="empty-row">尚無驗收紀錄,從 Step 1 建立第一筆</div>';
+      return;
+    }
+    $('runList').innerHTML = runs.map(r => {
+      var st = runStatus(r);
+      var done = r.n_pass + r.n_fail + r.n_na;
+      return '<div class="run-row' + (state.run && state.run.id === r.id ? ' picked' : '') + '">' +
+        '<div class="id">#' + r.id + '</div>' +
+        '<div class="ver" title="' + esc(r.note || '') + '">' + esc(r.version) + '</div>' +
+        '<div>' + esc(r.site || '—') + '</div>' +
+        '<div>' + esc(r.tester || '—') + '</div>' +
+        '<div class="date">' + fmtDate(r.created_at) + '</div>' +
+        '<div class="date">' + fmtDate(r.closed_at) + '</div>' +
+        '<div>' + barHtml(r) + done + '/' + r.n_total + (r.n_fail ? ' <span class="warn">✗' + r.n_fail + '</span>' : '') + '</div>' +
+        '<div><span class="badge ' + st.cls + '">' + st.text + '</span></div>' +
+        '<div class="actions">' +
+          '<button type="button" data-act="open" data-id="' + r.id + '">開啟</button>' +
+          '<button type="button" class="btn-secondary" data-act="delete" data-id="' + r.id + '">刪除</button>' +
+        '</div>' +
+      '</div>';
+    }).join('');
+  }
+
+  $('runList').addEventListener('click', e => {
+    var b = e.target.closest('button[data-act]');
+    if (!b) return;
+    var id = Number(b.dataset.id);
+    if (b.dataset.act === 'open') openRun(id);
+    else if (b.dataset.act === 'delete') deleteRun(id);
+  });
+
+  $('createBtn').addEventListener('click', () => {
+    var body = {
+      component: state.comp,
+      version: $('newVersion').value, site: $('newSite').value,
+      tester: $('newTester').value, note: $('newNote').value,
+    };
+    if (!body.version.trim()) { setMsg('createMsg', '版本必填', true); $('newVersion').focus(); return; }
+    $('createBtn').disabled = true;
+    api('POST', '/api/acceptance/runs', body).then(d => {
+      setMsg('createMsg', '已建立 #' + d.run.id + ' (' + d.run.n_total + ' 項)');
+      $('newVersion').value = ''; $('newNote').value = '';
+      return loadRuns().then(() => openRun(d.run.id));
+    }).catch(e => setMsg('createMsg', e.message, true))
+      .then(() => { $('createBtn').disabled = false; });
+  });
+
+  function deleteRun(id) {
+    var r = state.runs.find(x => x.id === id);
+    if (!confirm('刪除驗收紀錄 #' + id + ' (' + (r ? r.version : '') + ')?勾選結果會一併刪除,無法復原。')) return;
+    api('DELETE', '/api/acceptance/runs/' + id).then(() => {
+      if (state.run && state.run.id === id) { state.run = null; $('runCard').style.display = 'none'; setHash(); }
+      loadRuns();
+    }).catch(e => alert('刪除失敗: ' + e.message));
+  }
+
+  // ---------- Step 3: run detail ----------
+  function openRun(id) {
+    return api('GET', '/api/acceptance/runs/' + id).then(d => {
+      if (d.run.component !== state.comp) { setComp(d.run.component, id); return; }
+      if (!state.run || state.run.id !== d.run.id) { state.pasteOpen = {}; state.pasteMode = {}; resetEvDates(d.run); setMsg('evMsg', ''); }
+      // _saved = last persisted paste; pasted_log tracks the textarea as typed
+      d.results.forEach(x => { x._saved = x.pasted_log || ''; });
+      state.run = d.run;
+      state.results = d.results;
+      state.prev = d.prev;
+      state.prevResults = d.prev_results || {};
+      state.config = d.config;
+      state.configPath = d.config_path;
+      state.logDir = d.log_dir;
+      state.rawLogDir = d.raw_log_dir;
+      state.missing = d.missing_items || [];
+      $('runCard').style.display = '';
+      setHash();
+      renderRun();
+      renderRuns();
+    }).catch(e => alert('讀取驗收紀錄失敗: ' + e.message));
+  }
+
+  function recount() {
+    var r = state.run;
+    r.n_total = state.results.length;
+    r.n_pass = state.results.filter(x => x.result === 'pass').length;
+    r.n_fail = state.results.filter(x => x.result === 'fail').length;
+    r.n_na = state.results.filter(x => x.result === 'na').length;
+    var row = state.runs.find(x => x.id === r.id);
+    if (row) Object.assign(row, r);
+  }
+
+  function renderRun() {
+    var r = state.run, locked = !!r.closed_at;
+    $('runTag').textContent = '#' + r.id + ' · ' + state.comp.toUpperCase() + ' ' + r.version;
+    function field(key, label) {
+      var v = r[key] || '';
+      return '<span class="k">' + label + '</span>' + (locked
+        ? '<span class="v">' + esc(v || '—') + '</span>'
+        : '<input type="text" data-field="' + key + '" value="' + esc(v) + '">');
+    }
+    $('runMeta').innerHTML =
+      field('version', '版本') + field('site', 'Site') + field('tester', '驗收人') +
+      '<span class="k">建立</span><span class="v">' + fmtDate(r.created_at) + '</span>' +
+      '<span class="k">完成</span><span class="v">' + fmtDate(r.closed_at) + '</span>' +
+      field('note', '備註');
+    $('closeBtn').textContent = locked ? '重新開啟' : '完成驗收';
+    $('closeBtn').className = locked ? 'btn-secondary' : '';
+    // tsc also reads the AMR packet logs (P89) and batch plans (oven order)
+    // from tsc's own log dir
+    var rawGlob = state.rawLogDir ? 'Gyro_*_raw.log* / action_logger.log*' : '';
+    $('evPath').textContent = '~/' + state.logDir + '/' + state.comp + '.log*' +
+      (rawGlob ? ' + ~/' + state.rawLogDir + '/' + rawGlob : '');
+    $('evInfo').textContent = r.evidence_at
+      ? '上次比對 ' + fmtDate(r.evidence_at) + ' · log 範圍 ' + (r.evidence_range || '—') + ' · ' + (r.evidence_files || '')
+      : '尚未比對 — 選日期從 server 撈取,或匯入 ' + state.comp + '.log*' + (rawGlob ? ' / ' + rawGlob : '') + ' 檔';
+    $('evInfo').title = r.evidence_files || '';
+    setMsg('runMsg', locked ? '已完成驗收,內容鎖定 — 需修改請按「重新開啟」' : '');
+    renderProgress();
+    renderSync();
+    renderConfig();
+    syncSrvButtons();
+    loadServers().then(() => fillServerSelect(null))
+      .catch(e => setMsg('srvMsg', '讀取 server 清單失敗: ' + e.message, true));
+    renderResults();
+  }
+
+  // Template items added after this run was created: offer to add them.
+  function renderSync() {
+    var miss = state.missing || [], bar = $('syncBar');
+    if (!miss.length || state.run.closed_at) { bar.style.display = 'none'; return; }
+    var names = miss.map(m => m.log_key || m.title);
+    bar.style.display = '';
+    bar.innerHTML = '<span>清單範本有 <b>' + miss.length + '</b> 個項目不在這筆驗收裡</span>' +
+      '<span class="sync-list" title="' + esc(miss.map(m => m.category + ' · ' + m.title).join('\n')) + '">' +
+        esc(names.slice(0, 10).join('、') + (names.length > 10 ? ' …' : '')) + '</span>' +
+      '<button type="button" id="syncBtn">加入這筆驗收</button>';
+  }
+
+  $('syncBar').addEventListener('click', e => {
+    if (e.target.id !== 'syncBtn') return;
+    var miss = state.missing || [];
+    if (!confirm('把以下 ' + miss.length + ' 個項目加入驗收 #' + state.run.id + '?已勾選的結果不受影響。\n\n' +
+                 miss.map(m => '· ' + m.category + ' — ' + m.title).join('\n'))) return;
+    e.target.disabled = true;
+    api('POST', '/api/acceptance/runs/' + state.run.id + '/sync').then(d => {
+      return loadRuns().then(() => openRun(state.run.id)).then(() => setMsg('runMsg', '已加入 ' + d.added + ' 個項目'));
+    }).catch(err => { setMsg('runMsg', err.message, true); e.target.disabled = false; });
+  });
+
+  // ---------- server: log counts + config file snapshot (SSH) ----------
+  function loadServers() {
+    if (servers) return Promise.resolve(servers);
+    return api('GET', '/api/tsc-servers').then(d => (servers = d.servers || []));
+  }
+
+  function renderConfig() {
+    $('cfgRow').style.display = state.configPath ? '' : 'none';
+    if (!state.configPath) { $('cfgView').style.display = 'none'; return; }
+    var c = state.config;
+    $('cfgPath').textContent = '~/' + state.configPath;
+    $('cfgToggle').disabled = !c;
+    setMsg('cfgMsg', c ? c.site + ' ' + c.ip + ' · ' + c.size_bytes.toLocaleString() + ' bytes · 撈取於 ' + fmtDate(c.fetched_at) : '尚未撈取');
+    state.cfgLines = c ? c.content.split(/\r?\n/) : [];
+    $('cfgPre').innerHTML = state.cfgLines.map((line, i) =>
+      '<span class="l"><span class="ln">' + (i + 1) + '</span>' + esc(line) + '</span>').join('');
+    if (!c) { $('cfgView').style.display = 'none'; $('cfgToggle').textContent = '顯示內容'; }
+    findInConfig();
+  }
+
+  // Buttons that need a registered server and/or an open run.
+  function syncSrvButtons() {
+    var locked = !!state.run.closed_at, none = !(servers || []).length;
+    $('cfgTestBtn').disabled = none;
+    $('cfgFetchBtn').disabled = $('evServerBtn').disabled = none || locked;
+    $('evUploadBtn').disabled = $('evidenceBtn').disabled = locked;
+  }
+
+  function localDate(d) { return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); }
+
+  // Default log days: from the run's creation (if recent) through today.
+  function resetEvDates(run) {
+    var today = localDate(new Date()), made = (run.created_at || '').slice(0, 10);
+    var recent = made && (new Date(today) - new Date(made)) / 864e5 <= 14;
+    $('evFrom').value = recent ? made : today;
+    $('evTo').value = today;
+  }
+
+  // pick: server id to select; default is the server used last time for this
+  // run, else one whose Site matches the run's Site, else the first.
+  function fillServerSelect(pick) {
+    var list = servers || [], c = state.config, sel = $('cfgServer');
+    syncSrvButtons();
+    if (!list.length) {
+      sel.innerHTML = '<option value="">尚未登記 server</option>';
+      setMsg('srvMsg', '按「＋ 新增 server」登記一台', true);
+      return;
+    }
+    pick = pick || Number(sel.value) || (c && c.server_id) || (list.find(s => s.site === state.run.site) || list[0]).id;
+    sel.innerHTML = list.map(s => '<option value="' + s.id + '"' + (s.id === pick ? ' selected' : '') + '>' +
+      esc(s.site) + ' (' + esc(s.ip) + ')</option>').join('');
+  }
+
+  $('cfgAddToggle').addEventListener('click', () => {
+    var open = $('cfgAdd').style.display === 'none';
+    $('cfgAdd').style.display = open ? '' : 'none';
+    if (!open) return;
+    // Prefill the run's Site when that site isn't registered yet
+    var site = state.run.site;
+    if (!$('cfgNewSite').value && site && !(servers || []).some(s => s.site === site)) $('cfgNewSite').value = site;
+    ($('cfgNewSite').value ? $('cfgNewIp') : $('cfgNewSite')).focus();
+  });
+
+  $('cfgAddBtn').addEventListener('click', () => {
+    var body = { site: $('cfgNewSite').value.trim(), ip: $('cfgNewIp').value.trim(), port: Number($('cfgNewPort').value || 22) };
+    if (!body.site || !body.ip) { setMsg('cfgAddMsg', 'Site 和 IP 都要填', true); return; }
+    $('cfgAddBtn').disabled = true;
+    api('POST', '/api/tsc-servers', body).then(d => {
+      servers = null;
+      return loadServers().then(() => {
+        fillServerSelect(d.server.id);
+        $('cfgAdd').style.display = 'none';
+        $('cfgNewSite').value = ''; $('cfgNewIp').value = ''; $('cfgNewPort').value = 22;
+        setMsg('cfgAddMsg', '只登記 IP,SSH 帳密讀 config.ini;與 Server Log 頁共用同一份清單');
+        setMsg('srvMsg', '已新增 ' + d.server.site + ' (' + d.server.ip + '),可先按「測試連線」');
+      });
+    }).catch(err => setMsg('cfgAddMsg', '新增失敗: ' + err.message, true))
+      .then(() => { $('cfgAddBtn').disabled = false; });
+  });
+
+  $('cfgNewIp').addEventListener('keydown', e => { if (e.key === 'Enter') $('cfgAddBtn').click(); });
+
+  $('cfgTestBtn').addEventListener('click', () => {
+    var id = Number($('cfgServer').value);
+    if (!id) return;
+    var btn = $('cfgTestBtn');
+    btn.disabled = true;
+    setMsg('srvMsg', '測試 SSH 連線中… (最多約 8 秒)');
+    api('POST', '/api/server-logs/test', { server_id: id }).then(d => {
+      setMsg('srvMsg', d.ok ? '✓ 連線成功 (' + d.elapsed_ms + ' ms)' : '✗ 連線失敗 — ' + d.error, !d.ok);
+    }).catch(err => setMsg('srvMsg', err.message, true))
+      .then(() => { btn.disabled = false; });
+  });
+
+  function findInConfig() {
+    var q = $('cfgFind').value.trim().toLowerCase(), first = null, n = 0;
+    Array.prototype.forEach.call($('cfgPre').children, (el, i) => {
+      var hit = !!q && state.cfgLines[i].toLowerCase().indexOf(q) >= 0;
+      el.classList.toggle('hit', hit);
+      if (hit) { n++; if (!first) first = el; }
+    });
+    setMsg('cfgHits', q ? n + ' 行符合' : '');
+    if (first) $('cfgPre').scrollTop = first.offsetTop - 40;
+  }
+
+  $('cfgFind').addEventListener('input', findInConfig);
+
+  $('cfgToggle').addEventListener('click', () => {
+    var open = $('cfgView').style.display === 'none';
+    $('cfgView').style.display = open ? '' : 'none';
+    $('cfgToggle').textContent = open ? '隱藏內容' : '顯示內容';
+    if (open) findInConfig();
+  });
+
+  $('cfgFetchBtn').addEventListener('click', () => {
+    var btn = $('cfgFetchBtn');
+    btn.disabled = true;
+    setMsg('cfgMsg', 'SSH 撈取中…');
+    api('POST', '/api/acceptance/runs/' + state.run.id + '/config', { server_id: Number($('cfgServer').value) })
+      .then(d => openRun(state.run.id).then(() => {
+        $('cfgView').style.display = '';
+        $('cfgToggle').textContent = '隱藏內容';
+        setMsg('cfgMsg', $('cfgMsg').textContent + ' · 已貼到 ' + d.pasted + ' 個 Config 項目的驗收 log' +
+          (d.kept ? ',' + d.kept + ' 項是你手動貼的,沒有覆蓋' : ''));
+      }))
+      .catch(err => { setMsg('cfgMsg', err.message, true); syncSrvButtons(); });
+  });
+
+  function renderProgress() {
+    var r = state.run;
+    var pending = r.n_total - r.n_pass - r.n_fail - r.n_na;
+    var regress = state.results.filter(isRegress).length;
+    var passed = state.results.filter(x => x.result === 'pass');
+    $('runProgress').innerHTML = barHtml(r) +
+      '<span class="c-pass">✓ ' + r.n_pass + '</span>' +
+      '<span class="c-fail">✗ ' + r.n_fail + '</span>' +
+      '<span class="dim">N/A ' + r.n_na + '</span>' +
+      '<span class="dim">未驗 ' + pending + '</span>' +
+      '<span class="dim" title="已通過的項目中,有貼 log 證據的數量">log 證據 ' + passed.filter(x => x._saved).length + '/' + passed.length + '</span>' +
+      (regress ? '<span class="regress">退化 ' + regress + '</span>' : '') +
+      (state.prev ? '<span class="dim">對照上次 #' + state.prev.id + ' ' + esc(state.prev.version) + '</span>' : '<span class="dim">(第一次驗收,無上次可對照)</span>');
+  }
+
+  function isRegress(x) { return x.result === 'fail' && state.prevResults[String(x.item_id)] === 'pass'; }
+
+  function prevHtml(x) {
+    if (!state.prev) return '';
+    var p = state.prevResults[String(x.item_id)];
+    if (p === undefined) return '<span class="dim" title="上次沒有這個項目">—</span>';
+    if (p === 'pass') return '<span class="ok">✓</span>';
+    if (p === 'fail') return '<span class="warn">✗</span>';
+    if (p === 'na') return '<span class="dim">N/A</span>';
+    return '<span class="dim">未驗</span>';
+  }
+
+  function resultRowHtml(x, locked) {
+    var logCell = !x.log_key ? '<span class="dim">手動</span>'
+      : x.log_count == null ? '<span class="dim">—</span>'
+      : '<span class="' + (x.log_count ? '' : 'zero') + '">' + x.log_count.toLocaleString() + '</span>';
+    var seg = ['pass', 'fail', 'na'].map(v =>
+      '<button type="button" class="v-' + v + (x.result === v ? ' on' : '') + '" data-v="' + v + '"' + (locked ? ' disabled' : '') + '>' + RESULT_LABEL[v] + '</button>'
+    ).join('');
+    return '<div class="res-row' + (x.result ? ' r-' + x.result : '') + '" data-rid="' + x.id + '">' +
+      '<div class="key">' + (x.log_key ? keyHtml(x.log_key) : '') + '</div>' +
+      '<div><div class="t">' + esc(x.title) + (isRegress(x) ? '<span class="regress">退化</span>' : '') + '</div>' +
+        (x.expected ? '<div class="e">' + esc(x.expected) + '</div>' : '') + '</div>' +
+      '<div class="num">' + logCell + '</div>' +
+      '<div class="prev">' + prevHtml(x) + '</div>' +
+      '<div class="seg">' + seg + '</div>' +
+      '<div><input type="text" class="note" value="' + esc(x.note || '') + '" placeholder="備註"' + (locked ? ' disabled' : '') + '></div>' +
+      '<div class="ev-cell">' + pasteBtnHtml(x, locked) + '</div>' +
+      '<div class="when">' + (x.checked_at ? fmtDate(x.checked_at).slice(5) : '') + '</div>' +
+    '</div>' +
+    (state.pasteOpen[x.id] ? pastePanelHtml(x, locked) : '');
+  }
+
+  // ---------- pretty-print pasted log lines ----------
+  // Payloads are Python dict reprs ({'CMD': 'SYSTEM', 'MESSAGE': {...}, 'Result': None}).
+  // Parse just enough structure to indent nested dicts/lists; strings and
+  // anything else (None, numbers, datetime(...) calls) are kept verbatim.
+  var LG_WIDTH = 90;   // containers shorter than this stay on one line (fits half-width column)
+
+  function pyTokens(s) {
+    var out = [], i = 0;
+    while (i < s.length) {
+      var ch = s[i];
+      if (ch === "'" || ch === '"') {
+        var j = i + 1;
+        while (j < s.length && s[j] !== ch) j += s[j] === '\\' ? 2 : 1;
+        if (j >= s.length) return null;   // unterminated string
+        out.push({ t: 'v', a: i, b: j + 1 }); i = j + 1;
+      } else if ('{}[](),:'.indexOf(ch) >= 0) {
+        out.push({ t: ch, a: i, b: i + 1 }); i++;
+      } else if (/\s/.test(ch)) {
+        i++;
+      } else {
+        var k = i;
+        while (k < s.length && !/[\s{}\[\](),:'"]/.test(s[k])) k++;
+        out.push({ t: 'v', a: i, b: k }); i = k;
+      }
+    }
+    return out;
+  }
+
+  // Returns a node tree, or null unless `s` is exactly one well-formed value.
+  function pyParse(s) {
+    var toks = pyTokens(s), p = 0;
+    if (!toks) return null;
+    var CLOSE = { '{': '}', '[': ']', '(': ')' };
+    function value() {
+      var t = toks[p];
+      if (!t) return null;
+      if (t.t === 'v') {
+        var a = t.a, b = t.b;
+        while (toks[p + 1] && toks[p + 1].t === 'v') b = toks[++p].b;   // e.g. b'..'
+        p++;
+        if (toks[p] && toks[p].t === '(') {                              // call: datetime(...)
+          if (!seq('(')) return null;
+          b = toks[p - 1].b;
+        }
+        return { k: 'raw', text: s.slice(a, b) };
+      }
+      if (!CLOSE[t.t]) return null;
+      return seq(t.t);
+    }
+    function seq(open) {
+      var node = { k: open === '{' ? 'dict' : 'seq', open: open, close: CLOSE[open], items: [] };
+      p++;
+      while (toks[p] && toks[p].t !== node.close) {
+        var v = value();
+        if (!v) return null;
+        if (node.k === 'dict') {
+          if (!toks[p] || toks[p].t !== ':') return null;
+          p++;
+          var val = value();
+          if (!val) return null;
+          node.items.push([v, val]);
+        } else {
+          node.items.push(v);
+        }
+        if (toks[p] && toks[p].t === ',') p++;
+        else if (!toks[p] || toks[p].t !== node.close) return null;
+      }
+      if (!toks[p]) return null;
+      p++;
+      return node;
+    }
+    var root = value();
+    return root && p === toks.length ? root : null;
+  }
+
+  function pyCompact(n) {
+    if (n.k === 'raw') return n.text;
+    if (n.k === 'dict') return '{' + n.items.map(kv => pyCompact(kv[0]) + ': ' + pyCompact(kv[1])).join(', ') + '}';
+    return n.open + n.items.map(pyCompact).join(', ') + (n.open === '(' && n.items.length === 1 ? ',' : '') + n.close;
+  }
+
+  function pyPretty(n, depth) {
+    var flat = pyCompact(n);
+    if (n.k === 'raw' || !n.items.length || flat.length + depth * 2 <= LG_WIDTH) return flat;
+    var pad = '  '.repeat(depth + 1);
+    var body = n.k === 'dict'
+      ? n.items.map(kv => pad + pyCompact(kv[0]) + ': ' + pyPretty(kv[1], depth + 1))
+      : n.items.map(v => pad + pyPretty(v, depth + 1));
+    return n.open + '\n' + body.join(',\n') + '\n' + '  '.repeat(depth) + n.close;
+  }
+
+  // One log line → {head, body}; body is '' when no trailing dict/list parses.
+  function splitLogLine(line) {
+    for (var i = line.search(/[{\[]/), tries = 0; i >= 0 && tries < 8; tries++) {
+      var node = pyParse(line.slice(i));
+      if (node) return { head: line.slice(0, i), body: pyPretty(node, 0) };
+      var next = line.slice(i + 1).search(/[{\[]/);
+      i = next < 0 ? -1 : i + 1 + next;
+    }
+    return { head: line, body: '' };
+  }
+
+  // opts.deletable adds a × per line (data-line = index among non-blank lines);
+  // opts.empty replaces the "(空白)" placeholder.
+  function logViewHtml(text, opts) {
+    opts = opts || {};
+    var lines = text.split(/\r?\n/).filter(l => l.trim());
+    if (!lines.length) return '<div class="lg-line dim">' + (opts.empty || '(空白)') + '</div>';
+    return lines.map((line, n) => {
+      var parts = splitLogLine(line);
+      // head: timestamp · source/func/thread (dim) · direction / event name (bold)
+      var m = /^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}(?:,\d{3})?)?([\s\S]*)$/.exec(parts.head);
+      var rest = m[2], dd = rest.lastIndexOf('--');
+      var cut = Math.max(dd >= 0 ? dd + 2 : 0, rest.lastIndexOf(']') + 1);   // Spec lines may have no prefix at all
+      var head = (m[1] ? '<span class="ts">' + esc(m[1]) + '</span>' : '') +
+        '<span class="mid">' + esc(rest.slice(0, cut)) + '</span><b>' + esc(rest.slice(cut)) + '</b>';
+      var body = esc(parts.body).replace(
+        /(&#39;(?:CMD_ID|ID_DESC|CEID|CEID_DESC_EN|Result)&#39;: )(&#39;[^&]*&#39;|[^,\n}]+)/g, '$1<b>$2</b>');
+      return '<div class="lg-line' + (opts.deletable ? ' deletable' : '') + '">' +
+        '<div class="lg-head"><span class="lg-no">' + (n + 1) + '</span>' + head + '</div>' +
+        (parts.body ? '<pre class="lg-body">' + body + '</pre>' : '') +
+        (opts.deletable ? '<button type="button" class="lg-del" data-act="paste-del-line" data-line="' + n + '" title="刪除這一行">×</button>' : '') +
+      '</div>';
+    }).join('');
+  }
+
+  // ---------- pasted log evidence (per item) ----------
+  function pasteMeta(text) {
+    var ts = (text.match(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}/gm) || []).sort();
+    return { lines: text.split(/\r?\n/).filter(l => l.trim()).length, first: ts[0], last: ts[ts.length - 1] };
+  }
+
+  function pasteBtnHtml(x, locked) {
+    var open = state.pasteOpen[x.id] ? ' open' : '';
+    if (!x._saved) {
+      if (!locked) return '<button type="button" class="ev-btn' + open + '" data-act="paste">貼 log</button>';
+      return x.sample_log ? '<button type="button" class="ev-btn' + open + '" data-act="paste" title="未貼 log,可檢視 Spec">Spec</button>'
+                          : '<span class="dim">—</span>';
+    }
+    var cls = x.pasted_hits == null ? 'has' : x.pasted_hits ? 'good' : 'bad';
+    var tip = cls === 'has' ? '手動項目,不比對 log key'
+      : cls === 'good' ? '含 ' + x.log_key + ' 的行: ' + x.pasted_hits
+      : '貼上的 log 找不到 ' + x.log_key + ' (需貼完整行,含時間戳)';
+    return '<button type="button" class="ev-btn ' + cls + open + '" data-act="paste" title="' + esc(tip) + '">' +
+      (cls === 'good' ? '✓ ' : cls === 'bad' ? '⚠ ' : '') + 'log ' + pasteMeta(x._saved).lines + ' 行</button>';
+  }
+
+  function pasteInfoHtml(x, locked) {
+    var text = (x.pasted_log || '').trim();
+    var html = '';
+    if (!text) {
+      html = '<span>' + (locked ? '未貼 log' : '在框內一行一行貼上能證明此項目的完整 log 行 (含時間戳),貼上即儲存') + '</span>';
+    } else {
+      var m = pasteMeta(text);
+      html = '<span>' + m.lines + ' 行' + (m.first ? ' · log 時間 ' + m.first + (m.last !== m.first ? ' ~ ' + m.last : '') : '') + '</span>';
+      if (text !== x._saved) {
+        html += '<span>未儲存 — 離開欄位自動儲存</span>';
+      } else {
+        if (x.log_key) {
+          html += x.pasted_hits
+            ? '<span class="ok">✓ 含 ' + esc(x.log_key) + ' 的行: ' + x.pasted_hits + '</span>'
+            : '<span class="warn">⚠ 找不到 ' + esc(x.log_key) + ' — 需貼完整 log 行</span>';
+        }
+        if (x.pasted_at) html += x.pasted_auto
+          ? '<span title="從 server 撈取 / 匯入時自動貼上,下次撈取會更新;手動修改後就不會再被覆蓋">自動貼上 ' + fmtDate(x.pasted_at) + '</span>'
+          : '<span>儲存於 ' + fmtDate(x.pasted_at) + '</span>';
+      }
+    }
+    var actions = '';
+    if (text) {
+      var mode = state.pasteMode[x.id];
+      actions += '<span class="mode-btns">' +
+        '<button type="button" data-act="paste-mode" data-mode="fmt" class="' + (mode === 'fmt' ? 'on' : '') + '">逐行</button>' +
+        '<button type="button" data-act="paste-mode" data-mode="raw" class="' + (mode === 'raw' ? 'on' : '') + '">' + (locked ? '原始' : '原始 / 編輯') + '</button>' +
+      '</span>';
+    }
+    if (!locked && x._saved) actions += '<button type="button" class="btn-secondary" data-act="paste-clear">清除</button>';
+    return html + (actions ? '<span class="pi-actions">' + actions + '</span>' : '');
+  }
+
+  // Spec (left, read-only) beside the tester's pasted log (right).
+  // Default view lists pasted lines one by one (× to drop a line) with an
+  // add-line box under them; 原始 / 編輯 is the whole text in one textarea.
+  function pastePanelHtml(x, locked) {
+    var text = (x.pasted_log || '').trim();
+    var body = state.pasteMode[x.id] === 'raw'
+      ? '<textarea class="paste" spellcheck="false" placeholder="貼上 ' + esc(state.comp) + '.log 中能證明此項目的完整 log 行"' +
+          (locked ? ' readonly' : '') + '>' + esc(x.pasted_log || '') + '</textarea>'
+      : '<div class="lg-view">' + logViewHtml(text, { deletable: !locked, empty: locked ? '(未貼 log)' : '尚未貼 log — 在下面的框貼上第一行' }) + '</div>' +
+        (locked ? '' : '<textarea class="add-line" spellcheck="false" placeholder="貼上一行 log → 自動加到最後;可接著貼下一行 (也可打字後按 Enter)"></textarea>');
+    var sample = (x.sample_log || '').trim();
+    var cols = sample
+      ? '<div class="pp-cols">' +
+          '<div class="pp-col sample"><div class="pp-label">Spec</div><div class="lg-view">' + logViewHtml(sample) + '</div></div>' +
+          '<div class="pp-col"><div class="pp-label">驗收 log (貼上)</div>' + body + '</div>' +
+        '</div>'
+      : '<div class="pp-cols single"><div class="pp-col"><div class="pp-label">驗收 log (貼上) ' +
+          '<span class="dim">· 此項目沒有 Spec,可在 Step 4 清單範本補上</span></div>' + body + '</div></div>';
+    return '<div class="paste-panel" data-rid="' + x.id + '">' + cols +
+      '<div class="paste-info">' + pasteInfoHtml(x, locked) + '</div>' +
+    '</div>';
+  }
+
+  function focusPasteBox(x) {
+    var panel = document.querySelector('.paste-panel[data-rid="' + x.id + '"]');
+    var box = panel && (panel.querySelector('textarea.add-line') || panel.querySelector('textarea.paste'));
+    if (box && !box.readOnly) box.focus();
+  }
+
+  // Re-render one panel; if the user is in the add-line box, keep focus and
+  // whatever they've typed there, and scroll the list to the newest line.
+  function redrawPastePanel(x) {
+    var panel = document.querySelector('.paste-panel[data-rid="' + x.id + '"]');
+    if (!panel) return;
+    var box = panel.querySelector('textarea.add-line');
+    var typing = box && document.activeElement === box, pending = box ? box.value : '';
+    panel.outerHTML = pastePanelHtml(x, !!state.run.closed_at);
+    panel = document.querySelector('.paste-panel[data-rid="' + x.id + '"]');
+    box = panel.querySelector('textarea.add-line');
+    if (box) box.value = pending;
+    if (typing) {
+      var list = panel.querySelector('.pp-col:last-child .lg-view');
+      if (list) list.scrollTop = list.scrollHeight;
+      focusPasteBox(x);
+    }
+  }
+
+  // After a save: refresh the row's button and the panel. In 原始 / 編輯
+  // mode only the info line changes, so typing in the textarea isn't disturbed.
+  function refreshPaste(x) {
+    var locked = !!state.run.closed_at;
+    var cell = document.querySelector('.res-row[data-rid="' + x.id + '"] .ev-cell');
+    if (cell) cell.innerHTML = pasteBtnHtml(x, locked);
+    var panel = document.querySelector('.paste-panel[data-rid="' + x.id + '"]');
+    if (!panel) return;
+    var ta = panel.querySelector('textarea.paste');
+    if (!ta) { redrawPastePanel(x); return; }
+    if (document.activeElement !== ta) ta.value = x.pasted_log || '';
+    panel.querySelector('.paste-info').innerHTML = pasteInfoHtml(x, locked);
+  }
+
+  // Saves for one item go out in order, so quick successive pastes can't
+  // land out of order on the server or clobber a newer local edit.
+  var pasteQueue = {};
+  function savePaste(x, text) {
+    var saved = text.trim();
+    pasteQueue[x.id] = (pasteQueue[x.id] || Promise.resolve())
+      .then(() => api('PATCH', '/api/acceptance/results/' + x.id, { pasted_log: text }))
+      .then(d => {
+        x._saved = saved;
+        if ((x.pasted_log || '').trim() === saved) x.pasted_log = saved || null;
+        x.pasted_hits = d.result.pasted_hits;
+        x.pasted_at = d.result.pasted_at;
+        x.pasted_auto = d.result.pasted_auto;
+        refreshPaste(x);
+        renderProgress();
+      }).catch(err => setMsg('runMsg', 'log 證據儲存失敗: ' + err.message, true));
+  }
+
+  function pastedLines(x) {
+    return (x.pasted_log || '').split(/\r?\n/).filter(l => l.trim());
+  }
+
+  // Move whatever is in the add-line box to the end of the pasted log.
+  function appendFromBox(x, box) {
+    var add = box.value.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+    box.value = '';
+    if (!add.length) return;
+    x.pasted_log = pastedLines(x).concat(add).join('\n');
+    redrawPastePanel(x);
+    savePaste(x, x.pasted_log);
+  }
+
+  var FILTERS = {
+    all: () => true,
+    pending: x => !x.result,
+    fail: x => x.result === 'fail',
+    regress: isRegress,
+    zero: x => x.log_count === 0,
+    nolog: x => x.result === 'pass' && !x._saved,
+  };
+
+  function renderResults() {
+    var locked = !!state.run.closed_at;
+    var keep = FILTERS[$('resFilter').value] || FILTERS.all;
+    var groups = [], byCat = {};
+    state.results.forEach(x => {
+      if (!byCat[x.category]) { byCat[x.category] = []; groups.push(x.category); }
+      byCat[x.category].push(x);
+    });
+    var html = groups.map(cat => {
+      var all = byCat[cat], shown = all.filter(keep);
+      if (!shown.length) return '';
+      var nPass = all.filter(x => x.result === 'pass').length;
+      var nFail = all.filter(x => x.result === 'fail').length;
+      return '<div class="cat-block">' +
+        '<div class="cat-head"><h3>' + esc(cat) + '</h3><span class="n">✓ ' + nPass + ' / ' + all.length +
+          (nFail ? ' · <span class="warn">✗ ' + nFail + '</span>' : '') + '</span></div>' +
+        shown.map(x => resultRowHtml(x, locked)).join('') +
+      '</div>';
+    }).join('');
+    $('resultList').innerHTML = html || '<div class="empty-row">沒有符合篩選的項目</div>';
+  }
+
+  $('resFilter').addEventListener('change', renderResults);
+
+  function resultOf(el) {
+    var row = el.closest('[data-rid]');   // .res-row or its .paste-panel
+    var rid = row && Number(row.dataset.rid);
+    return state.results.find(x => x.id === rid);
+  }
+
+  $('resultList').addEventListener('click', e => {
+    var act = e.target.closest('[data-act]');
+    if (act) {
+      var item = resultOf(act);
+      if (act.dataset.act === 'paste') {
+        state.pasteOpen[item.id] = !state.pasteOpen[item.id];
+        state.pasteMode[item.id] = 'fmt';
+        renderResults();
+        focusPasteBox(item);
+      } else if (act.dataset.act === 'paste-mode') {
+        state.pasteMode[item.id] = act.dataset.mode;
+        redrawPastePanel(item);
+        focusPasteBox(item);
+      } else if (act.dataset.act === 'paste-del-line') {
+        var lines = pastedLines(item);
+        lines.splice(Number(act.dataset.line), 1);
+        item.pasted_log = lines.join('\n');
+        redrawPastePanel(item);
+        savePaste(item, item.pasted_log);
+      } else if (act.dataset.act === 'paste-clear' && confirm('清除「' + item.title + '」的 log 證據?')) {
+        item.pasted_log = '';
+        savePaste(item, '');
+      }
+      return;
+    }
+    var b = e.target.closest('.seg button');
+    if (!b || b.disabled) return;
+    var x = resultOf(b);
+    var v = x.result === b.dataset.v ? null : b.dataset.v;   // click the active one again to clear
+    api('PATCH', '/api/acceptance/results/' + x.id, { result: v }).then(d => {
+      x.result = d.result.result;
+      x.checked_at = d.result.checked_at;
+      recount();
+      renderProgress();
+      renderResults();
+      renderRuns();
+    }).catch(err => setMsg('runMsg', '儲存失敗: ' + err.message, true));
+  });
+
+  // Keep typed notes in state right away so a re-render (from clicking a
+  // result button elsewhere) doesn't revert them; persist on blur.
+  $('resultList').addEventListener('input', e => {
+    if (e.target.classList.contains('note')) resultOf(e.target).note = e.target.value;
+    if (e.target.classList.contains('paste')) {
+      var x = resultOf(e.target);
+      x.pasted_log = e.target.value;
+      e.target.closest('.paste-panel').querySelector('.paste-info').innerHTML = pasteInfoHtml(x, false);
+    }
+  });
+  $('resultList').addEventListener('paste', e => {
+    var ta = e.target;
+    // Add-line box: each paste is appended right away; focus stays for the next line.
+    if (ta.classList.contains('add-line')) {
+      setTimeout(() => appendFromBox(resultOf(ta), ta), 0);
+      return;
+    }
+    // 原始 / 編輯 box that was empty: save and switch to the line list.
+    if (!ta.classList.contains('paste') || ta.readOnly || ta.value.trim()) return;
+    setTimeout(() => {
+      var x = resultOf(ta);
+      if (!ta.value.trim()) return;
+      x.pasted_log = ta.value;
+      state.pasteMode[x.id] = 'fmt';
+      redrawPastePanel(x);
+      focusPasteBox(x);
+      savePaste(x, x.pasted_log);
+    }, 0);
+  });
+  // Typed (not pasted) text in the add-line box: Enter adds it, Shift+Enter is a newline.
+  $('resultList').addEventListener('keydown', e => {
+    if (e.target.classList.contains('add-line') && e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault();
+      appendFromBox(resultOf(e.target), e.target);
+    }
+  });
+  $('resultList').addEventListener('change', e => {
+    if (e.target.classList.contains('add-line')) {
+      if (e.target.value.trim()) appendFromBox(resultOf(e.target), e.target);
+      return;
+    }
+    if (e.target.classList.contains('paste')) {
+      var x = resultOf(e.target);
+      if (e.target.value.trim() !== x._saved) savePaste(x, e.target.value);
+      return;
+    }
+    if (!e.target.classList.contains('note')) return;
+    var x = resultOf(e.target);
+    api('PATCH', '/api/acceptance/results/' + x.id, { note: e.target.value })
+      .then(() => setMsg('runMsg', '備註已儲存'))
+      .catch(err => setMsg('runMsg', '備註儲存失敗: ' + err.message, true));
+  });
+
+  $('runMeta').addEventListener('change', e => {
+    var key = e.target.dataset.field;
+    if (!key) return;
+    var body = {};
+    body[key] = e.target.value;
+    api('PATCH', '/api/acceptance/runs/' + state.run.id, body).then(d => {
+      state.run[key] = d.run[key];
+      $('runTag').textContent = '#' + state.run.id + ' · ' + state.comp.toUpperCase() + ' ' + state.run.version;
+      setMsg('runMsg', '已儲存');
+      return loadRuns();
+    }).catch(err => { setMsg('runMsg', err.message, true); e.target.value = state.run[key] || ''; });
+  });
+
+  $('closeBtn').addEventListener('click', () => {
+    var r = state.run, closing = !r.closed_at;
+    var pending = r.n_total - r.n_pass - r.n_fail - r.n_na;
+    if (closing && pending && !confirm('還有 ' + pending + ' 項未驗,仍要完成驗收?(結果會標為「未完成」)')) return;
+    api('PATCH', '/api/acceptance/runs/' + r.id, { closed: closing })
+      .then(() => loadRuns().then(() => openRun(r.id)))
+      .catch(err => setMsg('runMsg', err.message, true));
+  });
+
+  // ---------- log counts: server (SSH) / uploaded files / shared LOGS ----------
+  function runEvidence(btn, what, req) {
+    btn.disabled = true;
+    setMsg('evMsg', what + '… (大檔需要數秒)');
+    req().then(d => openRun(state.run.id).then(() =>
+      setMsg('evMsg', '✓ 已比對 ' + d.files + ' 個檔案,' + d.hits + '/' + d.keys + ' 個 log key 有出現,' +
+        '自動貼上 ' + d.pasted + ' 項 log 證據' + (d.command && d.pasted ? ' (以命令 ' + d.command + ' 為主)' : '') +
+        (d.kept ? ',' + d.kept + ' 項是你手動貼的,沒有覆蓋' : ''))))
+      .catch(err => setMsg('evMsg', err.message, true))
+      .then(syncSrvButtons);
+  }
+
+  var evUrl = () => '/api/acceptance/runs/' + state.run.id + '/evidence';
+
+  $('evServerBtn').addEventListener('click', () => {
+    var body = { server_id: Number($('cfgServer').value), date_from: $('evFrom').value, date_to: $('evTo').value };
+    if (!body.date_from || !body.date_to) { setMsg('evMsg', '先選日期', true); return; }
+    runEvidence($('evServerBtn'), 'SSH 讀取 log 中', () => api('POST', evUrl() + '/server', body));
+  });
+
+  $('evUploadBtn').addEventListener('click', () => $('evFile').click());
+
+  $('evFile').addEventListener('change', e => {
+    var files = Array.from(e.target.files);
+    e.target.value = '';   // picking the same files again still fires change
+    if (!files.length) return;
+    var form = new FormData();
+    files.forEach(f => form.append('files', f));
+    runEvidence($('evUploadBtn'), '上傳並比對 ' + files.length + ' 個檔案', () =>
+      fetch(evUrl() + '/upload', { method: 'POST', body: form }).then(r => {
+        if (r.status === 413) throw new Error('檔案太大 (單次上限 300 MB),請分批或改用 .gz');
+        return r.json().then(j => { if (!r.ok) throw new Error(j.error || ('HTTP ' + r.status)); return j; });
+      }));
+  });
+
+  $('evidenceBtn').addEventListener('click', () => {
+    runEvidence($('evidenceBtn'), '比對共享 LOGS 中', () => api('POST', evUrl()));
+  });
+
+  function csvCell(v) {
+    var s = v == null ? '' : String(v);
+    return /[",\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+  }
+
+  $('csvBtn').addEventListener('click', () => {
+    var r = state.run, st = runStatus(r);
+    var lines = [
+      ['元件', state.comp], ['版本', r.version], ['Site', r.site], ['驗收人', r.tester], ['備註', r.note],
+      ['建立時間', fmtDate(r.created_at)], ['完成時間', r.closed_at ? fmtDate(r.closed_at) : ''], ['結果', st.text],
+      ['Log 範圍', r.evidence_range], ['Log 檔案', r.evidence_files],
+      ['Config 檔', state.config ? state.config.site + ' ' + state.config.ip + ':~/' + state.config.remote_path + ' @ ' + fmtDate(state.config.fetched_at) : ''], [],
+      ['分類', 'Log Key', '項目', '驗收標準', 'Log 筆數', '上次', '結果', '備註', '勾選時間', 'Log 證據'],
+    ];
+    state.results.forEach(x => {
+      var p = state.prev ? state.prevResults[String(x.item_id)] : undefined;
+      lines.push([x.category, x.log_key, x.title, x.expected, x.log_count,
+                  p === undefined ? '' : (p || '未驗'), x.result || '未驗', x.note,
+                  x.checked_at ? fmtDate(x.checked_at) : '', x._saved]);
+    });
+    var csv = lines.map(l => l.map(csvCell).join(',')).join('\r\n');
+    var blob = new Blob(['﻿' + csv], { type: 'text/csv;charset=utf-8' });
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'acceptance_' + state.comp + '_' + r.version.replace(/[^\w.\-]+/g, '_') + '_' + r.created_at.slice(0, 10).replace(/-/g, '') + '.csv';
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 0);
+  });
+
+  // ---------- Step 4: item template ----------
+  function loadItems() {
+    return api('GET', '/api/acceptance/items?component=' + state.comp).then(d => {
+      state.items = d.items || [];
+      renderItems();
+    }).catch(e => setMsg('tplSummary', '讀取失敗: ' + e.message, true));
+  }
+
+  function renderItems() {
+    var items = state.items;
+    var enabled = items.filter(i => i.enabled).length;
+    setMsg('tplSummary', items.length + ' 項 · ' + enabled + ' 啟用');
+    setMsg('createMsg', '將以 ' + enabled + ' 個啟用項目建立');
+    fillDatalist('dlCat', items.map(i => i.category));
+    $('itemList').innerHTML = items.map(i => {
+      if (state.editing === i.id) {
+        return '<div class="item-row" data-id="' + i.id + '">' +
+          '<div><input type="number" data-f="sort_order" value="' + i.sort_order + '"></div>' +
+          '<div><input type="text" data-f="category" list="dlCat" value="' + esc(i.category) + '"></div>' +
+          '<div><input type="text" data-f="log_key" value="' + esc(i.log_key || '') + '"></div>' +
+          '<div><input type="text" data-f="title" value="' + esc(i.title) + '"></div>' +
+          '<div><input type="text" data-f="expected" value="' + esc(i.expected || '') + '"></div>' +
+          '<div></div>' +
+          '<div class="actions"><button type="button" data-act="save">儲存</button><button type="button" class="btn-secondary" data-act="cancel">取消</button></div>' +
+          '<div class="item-sample"><div class="pp-label">Spec <span class="dim">· 訊息格式,可多行;log 時間存檔時自動去掉;驗收時顯示在貼 log 旁邊</span></div>' +
+            '<textarea data-f="sample_log" spellcheck="false">' + esc(i.sample_log || '') + '</textarea></div>' +
+        '</div>';
+      }
+      return '<div class="item-row' + (i.enabled ? '' : ' off') + '" data-id="' + i.id + '">' +
+        '<div class="num">' + i.sort_order + '</div>' +
+        '<div>' + esc(i.category) + '</div>' +
+        '<div>' + (i.log_key ? keyHtml(i.log_key) : '<span class="dim">手動</span>') + '</div>' +
+        '<div>' + esc(i.title) + (i.sample_log ? '<span class="tag-sample" title="' + esc(i.sample_log.split('\n')[0].slice(0, 200)) + '">Spec</span>' : '') + '</div>' +
+        '<div class="e">' + esc(i.expected || '') + '</div>' +
+        '<div><input type="checkbox" data-act="enabled"' + (i.enabled ? ' checked' : '') + ' title="停用後新建的驗收不會包含此項"></div>' +
+        '<div class="actions"><button type="button" class="btn-secondary" data-act="edit">編輯</button><button type="button" class="btn-secondary" data-act="delete">刪除</button></div>' +
+      '</div>';
+    }).join('');
+  }
+
+  $('tplToggle').addEventListener('click', () => {
+    var open = $('tplBody').style.display === 'none';
+    $('tplBody').style.display = open ? '' : 'none';
+    $('tplToggle').textContent = open ? '收合' : '展開';
+  });
+
+  $('itemList').addEventListener('click', e => {
+    var el = e.target.closest('[data-act]');
+    if (!el) return;
+    var row = el.closest('.item-row'), id = Number(row.dataset.id);
+    var item = state.items.find(i => i.id === id);
+    var act = el.dataset.act;
+    if (act === 'edit') { state.editing = id; renderItems(); }
+    else if (act === 'cancel') { state.editing = null; renderItems(); }
+    else if (act === 'save') {
+      var body = {};
+      row.querySelectorAll('[data-f]').forEach(inp => { body[inp.dataset.f] = inp.value; });
+      api('PATCH', '/api/acceptance/items/' + id, body).then(d => {
+        Object.assign(item, d.item);
+        state.editing = null;
+        loadItems();
+      }).catch(err => alert('儲存失敗: ' + err.message));
+    } else if (act === 'enabled') {
+      api('PATCH', '/api/acceptance/items/' + id, { enabled: el.checked }).then(d => {
+        Object.assign(item, d.item);
+        renderItems();
+      }).catch(err => { el.checked = !el.checked; alert('儲存失敗: ' + err.message); });
+    } else if (act === 'delete') {
+      if (!confirm('從範本刪除「' + item.title + '」?已建立的驗收紀錄不受影響。')) return;
+      api('DELETE', '/api/acceptance/items/' + id).then(loadItems).catch(err => alert('刪除失敗: ' + err.message));
+    }
+  });
+
+  $('addBtn').addEventListener('click', () => {
+    var body = {
+      component: state.comp,
+      category: $('addCat').value, log_key: $('addKey').value,
+      title: $('addTitle').value, expected: $('addExpected').value, sample_log: $('addSample').value,
+    };
+    if ($('addSort').value !== '') body.sort_order = $('addSort').value;
+    api('POST', '/api/acceptance/items', body).then(() => {
+      ['addSort', 'addKey', 'addTitle', 'addExpected', 'addSample'].forEach(id => { $(id).value = ''; });
+      loadItems();
+    }).catch(err => alert('新增失敗: ' + err.message));
+  });
+
+  // ---------- init ----------
+  var m = /^#(\w+)(?:\/(\d+))?$/.exec(location.hash);
+  setComp(m && COMPS.indexOf(m[1]) >= 0 ? m[1] : COMPS[0], m && m[2] ? Number(m[2]) : null);
+})();
+</script>
+{% endblock %}

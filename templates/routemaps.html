@@ -1,0 +1,593 @@
+{% extends '_base.html' %}
+{% block title %}TSC TOOL — AMR routemap.json{% endblock %}
+
+{% block head_scripts %}
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.js"></script>
+{% endblock %}
+
+{% block extra_styles %}
+<style>
+  .conn-info { display: flex; gap: 30px; margin: 4px 0 14px; font: 11pt var(--font-mono); color: var(--text-dim); flex-wrap: wrap; }
+  .conn-info b { color: var(--text); }
+
+  .vehicle-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 10px; }
+  .veh-card { border: 1px solid var(--border); padding: 12px 14px; background: transparent; display: flex; flex-direction: column; gap: 8px; }
+  .veh-card.disabled { opacity: 0.55; }
+  .veh-card .veh-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+  .veh-card .veh-id { font: 600 15pt var(--font-heading); color: var(--text); letter-spacing: 0.02em; }
+  .veh-card .veh-model { font: 500 10pt var(--font-mono); color: var(--text-dim); }
+  .veh-card .veh-ip { font: 11pt var(--font-mono); color: var(--accent-ink); }
+  .veh-card .veh-meta { font: 10.5pt var(--font-mono); color: var(--text-dim); }
+  .veh-card .status { font: 500 10.5pt var(--font-mono); min-height: 1.4em; }
+  .veh-card .status.ok { color: var(--ok); }
+  .veh-card .status.fail { color: var(--warn); }
+  .veh-card .status.running { color: var(--accent-ink); }
+  .veh-card .btn-row { display: flex; gap: 6px; }
+  .veh-card .btn-row button { flex: 1; padding: 5px 10px; font-size: 10.5pt; }
+  .veh-check { margin-right: 8px; }
+
+  .vehicle-toolbar { display: flex; gap: 12px; align-items: center; padding: 10px 14px; background: var(--bg-chip); border: 1px solid var(--border); margin-bottom: 10px; }
+  .vehicle-toolbar .n { color: var(--text-dim); font: 11pt var(--font-mono); }
+
+  .veh-block { border: 1px solid var(--border); margin: 14px 0; }
+  .veh-block-head { display: flex; justify-content: space-between; align-items: baseline; padding: 10px 18px; background: var(--bg-chip); border-bottom: 1px solid var(--border); }
+  .veh-block-head h3 { margin: 0; font-size: 14pt; font-family: var(--font-heading); font-weight: 600; }
+  .veh-block-head .info { font: 11pt var(--font-mono); color: var(--text-dim); }
+  .snap-row { display: grid; grid-template-columns: 80px 120px 100px 110px 180px 260px;
+              gap: 14px; padding: 8px 18px; border-bottom: 1px solid var(--border);
+              align-items: center; font: 11pt var(--font-mono); }
+  .snap-row:last-child { border-bottom: 0; }
+  .snap-row .head-col { color: var(--text-dim); font-size: 10pt; letter-spacing: 0.06em; text-transform: uppercase; font-family: var(--font-body); font-weight: 600; }
+  .snap-row .id { color: var(--accent-ink); font-weight: 600; }
+  .snap-row .actions { display: flex; gap: 6px; justify-content: flex-end; }
+  .snap-row .actions button, .snap-row .actions a { padding: 3px 10px; font-size: 10pt; text-decoration: none; line-height: 1.4; }
+  .snap-row.orphan { background: #f8e6e2; opacity: 0.85; }
+  .snap-row.orphan .id { color: var(--warn); }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="page-hero">
+  <div class="breadcrumb"><span class="no">07</span>REMOTE ROUTEMAP</div>
+  <div class="hero-row">
+    <h1>AMR routemap.json</h1>
+    <span class="page-slug">/routemaps</span>
+  </div>
+  <p class="hero-desc">
+    從 <code>project/*_vehicles.csv</code> 讀車輛 IP 清單,SSH 連進 AMR (預設 <code>gyro@&lt;ip&gt;</code>) 抓 <code>~/car_info/json/routemap.json</code> 存進 DB。可測試連線、單台/批次抓取、下載、刪除。
+  </p>
+  <div class="conn-info" id="connInfo"></div>
+</div>
+
+<div class="tabs">
+  <button class="tab-btn active" data-mode="mgr"     type="button">快照管理</button>
+  <button class="tab-btn"        data-mode="analyze" type="button">分析</button>
+</div>
+
+<div id="modeMgr">
+<div class="card">
+  <h2>Step 1. 選擇要撈的 AMR</h2>
+  <div class="vehicle-toolbar">
+    <label><input type="checkbox" id="selectAll"> 全選</label>
+    <button type="button" class="btn-secondary" id="selectOnlineOnlyBtn">只選 Enabled=TRUE</button>
+    <button type="button" id="testSelectedBtn">測試連線</button>
+    <button type="button" id="fetchSelectedBtn">批次撈取 routemap</button>
+    <span class="n" id="selectedCount">已選 0 台</span>
+    <span class="n" id="refreshVehiclesInfo" style="margin-left:auto"></span>
+  </div>
+  <div class="vehicle-grid" id="vehicleGrid"></div>
+</div>
+
+<div class="card">
+  <h2>Step 2. 已保存的 routemap 快照</h2>
+  <div style="display:flex;gap:12px;align-items:center;margin-bottom:10px">
+    <span class="field-label">只看 Vehicle:</span>
+    <select id="vehFilter" style="padding:5px 10px;font:11pt var(--font-mono)"><option value="">全部</option></select>
+    <button class="btn-secondary" id="refreshListBtn" type="button" style="margin-left:8px">重新整理</button>
+    <span id="listSummary" style="margin-left:auto;color:var(--text-dim);font:11pt var(--font-mono)"></span>
+  </div>
+  <div id="vehList"></div>
+</div>
+</div>
+
+<div id="modeAnalyze" style="display:none">
+<div class="card">
+  <h2>選一個快照分析</h2>
+  <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap">
+    <span class="field-label">快照:</span>
+    <select id="an_snapSel" style="padding:5px 10px;font:11pt var(--font-mono);min-width:340px"><option value="">—</option></select>
+    <button type="button" class="btn-secondary" id="an_refreshBtn">重新整理清單</button>
+    <span id="an_status" style="margin-left:12px;color:var(--text-dim);font:11pt var(--font-mono)"></span>
+  </div>
+</div>
+
+<div class="card" id="an_summaryCard" style="display:none">
+  <h2>摘要</h2>
+  <div class="summary-grid" id="an_summaryGrid" style="display:grid;grid-template-columns:repeat(6,1fr);gap:0;border:1px solid var(--border);margin-top:8px"></div>
+  <h3 style="font-size:12pt;margin:16px 0 6px;color:var(--text-dim);letter-spacing:0.08em;text-transform:uppercase">依 group 分佈</h3>
+  <div class="stat-table-wrap">
+    <table class="stat-table"><thead><tr><th>Group</th><th class="num-th">Route detail 數</th><th>Type 組合</th></tr></thead><tbody id="an_groupBody"></tbody></table>
+  </div>
+</div>
+
+<div class="card" id="an_mapCard" style="display:none">
+  <h2>Station 座標散布圖</h2>
+  <p style="margin:4px 0 8px;color:var(--text-dim);font:11pt var(--font-mono)">station_list 中每個 station 依 (x, y) 描點,顏色依 type 分</p>
+  <div style="height:520px"><canvas id="an_mapChart"></canvas></div>
+  <div id="an_mapLegend" style="margin-top:8px;font:11pt var(--font-mono);color:var(--text-dim)"></div>
+</div>
+
+<div class="card" id="an_tableCard" style="display:none">
+  <h2>Station 明細</h2>
+  <div style="display:flex;gap:12px;align-items:center;margin-bottom:10px;flex-wrap:wrap">
+    <span class="field-label">Type:</span>
+    <select id="an_typeFilter" style="padding:5px 10px;font:11pt var(--font-mono)"><option value="">全部</option></select>
+    <span class="field-label">搜尋 (id/name):</span>
+    <input type="text" id="an_searchInp" style="padding:5px 8px;font:11pt var(--font-mono);width:220px" placeholder="片段字串">
+    <span id="an_tableCount" style="margin-left:auto;font:11pt var(--font-mono);color:var(--text-dim)"></span>
+  </div>
+  <div class="stat-table-wrap" style="max-height:600px;overflow:auto">
+    <table class="stat-table"><thead><tr>
+      <th>Station ID</th><th>Name</th><th>Type</th>
+      <th class="num-th">x</th><th class="num-th">y</th><th class="num-th">w</th>
+      <th class="num-th">speed</th><th>Ports</th>
+    </tr></thead><tbody id="an_tableBody"></tbody></table>
+  </div>
+</div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function () {
+  var $ = function (id) { return document.getElementById(id); };
+  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+  function fmtBytes(n) {
+    if (n < 1024) return n + ' B';
+    if (n < 1048576) return (n/1024).toFixed(1) + ' KB';
+    return (n/1048576).toFixed(1) + ' MB';
+  }
+  function fmtDate(iso) { return iso ? iso.slice(0,19).replace('T', ' ') : '—'; }
+
+  var _vehicles = [];
+  var _snapshots = { vehicles: {}, total: 0, orphans: 0 };
+
+  $('selectAll').addEventListener('change', () => {
+    var chk = $('selectAll').checked;
+    document.querySelectorAll('.veh-check').forEach(cb => { cb.checked = chk; });
+    updateSelectedCount();
+  });
+  $('selectOnlineOnlyBtn').addEventListener('click', () => {
+    document.querySelectorAll('.veh-check').forEach(cb => {
+      cb.checked = cb.dataset.enabled === 'true';
+    });
+    $('selectAll').checked = false;
+    updateSelectedCount();
+  });
+  $('testSelectedBtn').addEventListener('click', testSelected);
+  $('fetchSelectedBtn').addEventListener('click', fetchSelected);
+  $('refreshListBtn').addEventListener('click', refreshList);
+  $('vehFilter').addEventListener('change', renderList);
+
+  function updateSelectedCount() {
+    var n = document.querySelectorAll('.veh-check:checked').length;
+    $('selectedCount').textContent = '已選 ' + n + ' 台';
+  }
+
+  function loadVehicles() {
+    fetch('/api/routemaps/vehicles').then(r => r.json()).then(d => {
+      _vehicles = d.vehicles || [];
+      var host = $('vehicleGrid');
+      var conn = $('connInfo');
+      conn.innerHTML =
+        '<div>vehicles CSV: <b>' + esc(d.csv_file || '(未找到)') + '</b></div>' +
+        '<div>SSH user: <b>' + esc(d.ssh_user || '?') + '</b></div>' +
+        '<div>remote path: <b>' + esc(d.remote_path || '?') + '</b></div>';
+      $('refreshVehiclesInfo').textContent = '共 ' + _vehicles.length + ' 台';
+      host.innerHTML = _vehicles.map(v =>
+        '<div class="veh-card' + (v.enabled ? '' : ' disabled') + '" data-vid="' + esc(v.vehicle_id) + '">' +
+          '<div class="veh-head">' +
+            '<label style="cursor:pointer">' +
+              '<input type="checkbox" class="veh-check" data-vid="' + esc(v.vehicle_id) + '" data-ip="' + esc(v.ip) + '" data-enabled="' + v.enabled + '">' +
+              '<span class="veh-id">' + esc(v.vehicle_id) + '</span>' +
+            '</label>' +
+            '<span class="veh-model">' + esc(v.model) + (v.enabled ? '' : ' · <span style="color:var(--warn)">disabled</span>') + '</span>' +
+          '</div>' +
+          '<div class="veh-ip">' + esc(v.ip) + '</div>' +
+          '<div class="veh-meta">Floor ' + esc(v.default_floor) + ' · ' + esc(v.service_zone) + '</div>' +
+          '<div class="status" id="status-' + esc(v.vehicle_id) + '"></div>' +
+          '<div class="btn-row">' +
+            '<button class="btn-secondary" data-act="test" data-vid="' + esc(v.vehicle_id) + '" data-ip="' + esc(v.ip) + '" type="button">測試連線</button>' +
+            '<button data-act="fetch" data-vid="' + esc(v.vehicle_id) + '" data-ip="' + esc(v.ip) + '" type="button">撈取 routemap</button>' +
+          '</div>' +
+        '</div>'
+      ).join('');
+      // Wire per-card actions
+      host.querySelectorAll('button[data-act]').forEach(b => {
+        b.addEventListener('click', () => {
+          var act = b.dataset.act;
+          if (act === 'test') doTestOne(b.dataset.vid, b.dataset.ip);
+          else if (act === 'fetch') doFetchBatch([{vehicle_id: b.dataset.vid, ip: b.dataset.ip}]);
+        });
+      });
+      host.querySelectorAll('.veh-check').forEach(cb => {
+        cb.addEventListener('change', updateSelectedCount);
+      });
+    });
+  }
+
+  function selectedTargets() {
+    var out = [];
+    document.querySelectorAll('.veh-check:checked').forEach(cb => {
+      out.push({vehicle_id: cb.dataset.vid, ip: cb.dataset.ip});
+    });
+    return out;
+  }
+
+  function setStatus(vid, cls, text) {
+    var el = $('status-' + vid);
+    if (el) { el.className = 'status ' + cls; el.textContent = text; }
+  }
+
+  function testSelected() {
+    var targets = selectedTargets();
+    if (!targets.length) { alert('請先勾選要測試的 AMR'); return; }
+    targets.forEach(t => doTestOne(t.vehicle_id, t.ip));
+  }
+
+  function doTestOne(vid, ip) {
+    setStatus(vid, 'running', '測試中…');
+    fetch('/api/routemaps/test', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({ip: ip}),
+    })
+      .then(r => r.json())
+      .then(d => {
+        if (d.ok) setStatus(vid, 'ok', '✔ 連線成功 (' + d.elapsed_ms + 'ms)');
+        else setStatus(vid, 'fail', '✗ ' + (d.error || '未知錯誤'));
+      })
+      .catch(e => setStatus(vid, 'fail', '✗ ' + e.message));
+  }
+
+  function fetchSelected() {
+    var targets = selectedTargets();
+    if (!targets.length) { alert('請先勾選要撈取的 AMR'); return; }
+    if (!confirm('批次撈取 ' + targets.length + ' 台 AMR 的 routemap.json?')) return;
+    doFetchBatch(targets);
+  }
+
+  function doFetchBatch(targets) {
+    targets.forEach(t => setStatus(t.vehicle_id, 'running', '撈取中…'));
+    fetch('/api/routemaps/fetch', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({targets: targets}),
+    })
+      .then(r => r.json())
+      .then(d => {
+        (d.results || []).forEach(r => {
+          if (r.ok) setStatus(r.vehicle_id, 'ok', '✔ #' + r.snap_id + ' · ' + fmtBytes(r.size) + ' (' + r.elapsed_ms + 'ms)');
+          else setStatus(r.vehicle_id, 'fail', '✗ ' + (r.error || 'failed'));
+        });
+        refreshList();
+      })
+      .catch(e => { alert('撈取失敗: ' + e.message); });
+  }
+
+  function refreshList() {
+    fetch('/api/routemaps').then(r => r.json()).then(d => {
+      _snapshots = d || { vehicles: {}, total: 0, orphans: 0 };
+      var vids = Object.keys(_snapshots.vehicles).sort();
+      var filt = $('vehFilter');
+      var cur = filt.value;
+      filt.innerHTML = '<option value="">全部 (' + _snapshots.total + ')</option>' +
+        vids.map(v => '<option value="' + esc(v) + '">' + esc(v) + ' (' + _snapshots.vehicles[v].length + ')</option>').join('');
+      if (cur && vids.indexOf(cur) >= 0) filt.value = cur;
+      var orphans = _snapshots.orphans || 0;
+      var msg = _snapshots.total + ' 個快照 · ' + vids.length + ' 台 AMR';
+      if (orphans) msg += ' · ⚠ ' + orphans + ' 個檔案遺失';
+      $('listSummary').innerHTML = orphans
+        ? '<span style="color:var(--warn)">' + esc(msg) + '</span>'
+        : esc(msg);
+      renderList();
+    });
+  }
+
+  function renderList() {
+    var pick = $('vehFilter').value;
+    var vids = Object.keys(_snapshots.vehicles).sort();
+    if (pick) vids = vids.filter(v => v === pick);
+    if (!vids.length) {
+      $('vehList').innerHTML = '<div style="padding:20px;color:var(--text-dim);font-style:italic;text-align:center">尚無 routemap 快照</div>';
+      return;
+    }
+    $('vehList').innerHTML = vids.map(vid => {
+      var rows = _snapshots.vehicles[vid];
+      var totalBytes = rows.reduce((s, r) => s + (r.size_bytes || 0), 0);
+      return '<div class="veh-block">' +
+        '<div class="veh-block-head">' +
+          '<h3>' + esc(vid) + '</h3>' +
+          '<span class="info">' + rows.length + ' 個 · ' + fmtBytes(totalBytes) + '</span>' +
+        '</div>' +
+        '<div class="snap-row" style="background:transparent;border-bottom:1px solid var(--text)">' +
+          '<div class="head-col">#</div>' +
+          '<div class="head-col">IP</div>' +
+          '<div class="head-col" style="text-align:right">Size</div>' +
+          '<div class="head-col">Note</div>' +
+          '<div class="head-col">Fetched</div>' +
+          '<div class="head-col" style="text-align:right">Actions</div>' +
+        '</div>' +
+        rows.map(r => {
+          var isOrphan = r.on_disk === false;
+          return '<div class="snap-row' + (isOrphan ? ' orphan' : '') + '">' +
+            '<div class="id">#' + r.id + '</div>' +
+            '<div>' + esc(r.ip) + '</div>' +
+            '<div style="text-align:right;color:var(--text-dim)">' + fmtBytes(r.size_bytes || 0) + '</div>' +
+            '<div style="color:var(--text-dim);font-size:10.5pt">' + esc(r.note || '—') + '</div>' +
+            '<div style="color:var(--text-dim);font-size:10.5pt">' + fmtDate(r.fetched_at) + '</div>' +
+            '<div class="actions">' +
+              (isOrphan
+                ? '<button type="button" class="btn-secondary" data-act="delete" data-id="' + r.id + '">清除 DB row</button>'
+                : '<a class="btn-secondary" href="/api/routemaps/' + r.id + '">下載</a>' +
+                  '<button type="button" class="btn-secondary" data-act="delete" data-id="' + r.id + '">刪除</button>') +
+            '</div>' +
+          '</div>';
+        }).join('') +
+      '</div>';
+    }).join('');
+    $('vehList').querySelectorAll('button[data-act="delete"]').forEach(b => {
+      b.addEventListener('click', () => {
+        if (!confirm('刪除快照 #' + b.dataset.id + '?此操作無法復原。')) return;
+        fetch('/api/routemaps/' + b.dataset.id, { method: 'DELETE' })
+          .then(r => r.json()).then(() => refreshList());
+      });
+    });
+  }
+
+  loadVehicles();
+  refreshList();
+
+  // Expose for the analyze tab to reuse the snapshot list
+  window.__snaps = function () { return _snapshots; };
+})();
+</script>
+
+<script>
+// ---------- Tab switching + Analysis tab ----------
+(function () {
+  var $ = function (id) { return document.getElementById(id); };
+  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+  function fmtBytes(n) {
+    if (n < 1024) return n + ' B';
+    if (n < 1048576) return (n/1024).toFixed(1) + ' KB';
+    return (n/1048576).toFixed(1) + ' MB';
+  }
+  function fmtDate(iso) { return iso ? iso.slice(0,19).replace('T', ' ') : '—'; }
+  function box(cls, lbl, val, sub) {
+    return '<div class="summary-box ' + cls + '" style="position:relative;padding:16px 20px;border-right:1px solid var(--border);box-shadow:inset 0 3px 0 var(--text)">' +
+      '<div class="lbl" style="font:500 9.5pt/1 var(--font-body);letter-spacing:0.14em;color:var(--text-dim);text-transform:uppercase">' + esc(lbl) + '</div>' +
+      '<div class="val" style="font:600 26pt/1.15 var(--font-heading);color:var(--text);margin-top:6px;font-variant-numeric:tabular-nums">' + esc(val) + '</div>' +
+      '<div class="sub" style="font:500 10pt var(--font-body);color:var(--text-dim);margin-top:2px">' + esc(sub || '') + '</div></div>';
+  }
+
+  // Tabs
+  function switchMode(mode) {
+    document.querySelectorAll('.tab-btn').forEach(b => b.classList.toggle('active', b.dataset.mode === mode));
+    $('modeMgr').style.display = mode === 'mgr' ? 'block' : 'none';
+    $('modeAnalyze').style.display = mode === 'analyze' ? 'block' : 'none';
+    try { location.hash = mode === 'mgr' ? '' : '#analyze'; } catch (e) {}
+    if (mode === 'analyze') refreshSnapSelect();
+  }
+  document.querySelectorAll('.tab-btn').forEach(btn => {
+    btn.addEventListener('click', () => switchMode(btn.dataset.mode));
+  });
+  if (location.hash === '#analyze') switchMode('analyze');
+
+  // Analysis tab
+  var TYPE_COLORS = {
+    chargestation: '#c05028',
+    stoplocation:  '#5980a6',
+    reportpoint:   '#2f7a4a',
+    stationlist:   '#98989b',
+  };
+  function colorOf(t) { return TYPE_COLORS[t] || '#8a6a12'; }
+
+  var mapChart = null;
+  var _stations = [];   // full station_list of the loaded snapshot
+
+  function refreshSnapSelect() {
+    // Populate dropdown from window.__snaps() (the other IIFE keeps it fresh)
+    var snaps = window.__snaps ? window.__snaps() : {vehicles: {}};
+    var sel = $('an_snapSel');
+    var cur = sel.value;
+    var opts = ['<option value="">—</option>'];
+    Object.keys(snaps.vehicles || {}).sort().forEach(vid => {
+      snaps.vehicles[vid].forEach(r => {
+        if (r.on_disk === false) return;
+        opts.push('<option value="' + r.id + '">' +
+          esc(vid) + ' — #' + r.id + ' · ' + fmtDate(r.fetched_at) + ' · ' + fmtBytes(r.size_bytes || 0) +
+          '</option>');
+      });
+    });
+    sel.innerHTML = opts.join('');
+    if (cur) sel.value = cur;
+  }
+  $('an_refreshBtn').addEventListener('click', () => {
+    fetch('/api/routemaps').then(r => r.json()).then(d => {
+      // Manually update the shared cache via the other IIFE's exposed getter
+      // (crude but works — refresh both)
+      window.dispatchEvent(new CustomEvent('routemaps-refresh-please'));
+      setTimeout(refreshSnapSelect, 300);
+    });
+  });
+
+  $('an_snapSel').addEventListener('change', loadAndRender);
+  $('an_typeFilter').addEventListener('change', renderTable);
+  $('an_searchInp').addEventListener('input', renderTable);
+
+  function loadAndRender() {
+    var id = $('an_snapSel').value;
+    if (!id) {
+      $('an_summaryCard').style.display = 'none';
+      $('an_mapCard').style.display = 'none';
+      $('an_tableCard').style.display = 'none';
+      $('an_status').textContent = '';
+      return;
+    }
+    $('an_status').textContent = '載入中…';
+    fetch('/api/routemaps/' + id + '/data')
+      .then(r => {
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        return r.json();
+      })
+      .then(d => {
+        $('an_status').textContent = '✔ 已解析';
+        render(d);
+      })
+      .catch(e => {
+        $('an_status').textContent = '✗ ' + e.message;
+        alert('讀取失敗: ' + e.message);
+      });
+  }
+
+  function render(d) {
+    // Groups (dict-shaped with routedetail) + station_list
+    var groupsInfo = [];
+    var totalRouteDetail = 0;
+    var totalTypeCounts = {};
+
+    Object.keys(d).forEach(g => {
+      var sub = d[g];
+      if (Array.isArray(sub)) {
+        // Only station_list expected here
+        if (g === 'station_list') return;
+        groupsInfo.push({name: g, count: sub.length, types: {}});
+        totalRouteDetail += sub.length;
+      } else if (sub && typeof sub === 'object') {
+        var rd = sub.routedetail || [];
+        var typeCount = {};
+        rd.forEach(item => {
+          var t = (item && item.type) || 'unknown';
+          typeCount[t] = (typeCount[t] || 0) + 1;
+          totalTypeCounts[t] = (totalTypeCounts[t] || 0) + 1;
+        });
+        groupsInfo.push({name: g, count: rd.length, types: typeCount});
+        totalRouteDetail += rd.length;
+      }
+    });
+
+    // station_list handling
+    _stations = Array.isArray(d.station_list) ? d.station_list : [];
+    var stationTypeCounts = {};
+    _stations.forEach(s => {
+      var t = (s && s.type) || 'unknown';
+      stationTypeCounts[t] = (stationTypeCounts[t] || 0) + 1;
+    });
+
+    // Summary boxes
+    $('an_summaryCard').style.display = '';
+    $('an_summaryGrid').innerHTML =
+      box('', 'Groups', groupsInfo.length, '除 station_list 外的 route 群組') +
+      box('', 'RouteDetail 總數', totalRouteDetail.toLocaleString(), '所有 group 加總') +
+      box('', 'Station List', _stations.length.toLocaleString(), 'station_list 條目') +
+      box('', '不同 Type', Object.keys(stationTypeCounts).length, 'station_list 內出現的 type 數') +
+      box('', 'chargestation', (stationTypeCounts.chargestation || 0), '充電站') +
+      box('', 'stoplocation', (stationTypeCounts.stoplocation || 0), '停等點');
+
+    // Group table
+    $('an_groupBody').innerHTML = groupsInfo.map(g => {
+      var typeStr = Object.keys(g.types).sort().map(t => t + ':' + g.types[t]).join('  ');
+      return '<tr><td style="font-family:var(--font-mono)">' + esc(g.name) + '</td>' +
+        '<td class="num-td" style="text-align:right">' + g.count + '</td>' +
+        '<td style="font-family:var(--font-mono);font-size:10.5pt;color:var(--text-dim)">' + esc(typeStr || '—') + '</td></tr>';
+    }).join('');
+
+    // Coordinate scatter — from station_list x, y
+    $('an_mapCard').style.display = '';
+    var byType = {};
+    _stations.forEach(s => {
+      var t = (s && s.type) || 'unknown';
+      var x = parseFloat(s.x); var y = parseFloat(s.y);
+      if (isNaN(x) || isNaN(y)) return;
+      (byType[t] = byType[t] || []).push({x: x, y: y, label: (s.stationname || s.station_id || '')});
+    });
+    var datasets = Object.keys(byType).map(t => ({
+      label: t + ' (' + byType[t].length + ')',
+      data: byType[t],
+      backgroundColor: colorOf(t),
+      borderColor: colorOf(t),
+      pointRadius: 3,
+      pointHoverRadius: 5,
+    }));
+    var ctx = $('an_mapChart').getContext('2d');
+    if (mapChart) mapChart.destroy();
+    mapChart = new Chart(ctx, {
+      type: 'scatter',
+      data: { datasets: datasets },
+      options: {
+        responsive: true, maintainAspectRatio: false,
+        plugins: {
+          legend: { position: 'top', labels: { font: { size: 11 } } },
+          tooltip: {
+            callbacks: {
+              label: (ctx) => ctx.raw.label + '  (' + ctx.raw.x.toFixed(0) + ', ' + ctx.raw.y.toFixed(0) + ')',
+            }
+          }
+        },
+        scales: {
+          x: { title: { display: true, text: 'x' } },
+          y: { title: { display: true, text: 'y' } },
+        },
+      },
+    });
+    $('an_mapLegend').textContent = _stations.length + ' 個 station · ' +
+      Object.keys(byType).length + ' 種 type · 座標範圍以 JSON 內的原始 x/y 單位為準';
+
+    // Type filter dropdown
+    var types = Object.keys(stationTypeCounts).sort();
+    var cur = $('an_typeFilter').value;
+    $('an_typeFilter').innerHTML = '<option value="">全部 (' + _stations.length + ')</option>' +
+      types.map(t => '<option value="' + esc(t) + '">' + esc(t) + ' (' + stationTypeCounts[t] + ')</option>').join('');
+    if (cur && types.indexOf(cur) >= 0) $('an_typeFilter').value = cur;
+
+    // Table
+    $('an_tableCard').style.display = '';
+    renderTable();
+  }
+
+  function renderTable() {
+    var pickType = $('an_typeFilter').value;
+    var q = ($('an_searchInp').value || '').toLowerCase().trim();
+    var rows = _stations.filter(s => {
+      if (pickType && s.type !== pickType) return false;
+      if (q) {
+        var id = (s.station_id || '').toLowerCase();
+        var nm = (s.stationname || '').toLowerCase();
+        if (id.indexOf(q) < 0 && nm.indexOf(q) < 0) return false;
+      }
+      return true;
+    });
+    $('an_tableCount').textContent = rows.length + ' / ' + _stations.length + ' 筆';
+    // Limit render to 500 rows for perf
+    var LIMIT = 500;
+    var truncated = rows.length > LIMIT;
+    $('an_tableBody').innerHTML = rows.slice(0, LIMIT).map(s => {
+      var ports = Array.isArray(s.portname) ? s.portname.join(', ') : '';
+      return '<tr>' +
+        '<td style="font-family:var(--font-mono);font-size:10.5pt">' + esc(s.station_id || '') + '</td>' +
+        '<td>' + esc(s.stationname || '') + '</td>' +
+        '<td style="font-family:var(--font-mono);font-size:10.5pt">' +
+          '<span style="display:inline-block;width:8px;height:8px;background:' + colorOf(s.type) + ';margin-right:6px;vertical-align:1px"></span>' +
+          esc(s.type || '') + '</td>' +
+        '<td class="num-td" style="text-align:right">' + esc(s.x) + '</td>' +
+        '<td class="num-td" style="text-align:right">' + esc(s.y) + '</td>' +
+        '<td class="num-td" style="text-align:right">' + esc(s.w) + '</td>' +
+        '<td class="num-td" style="text-align:right">' + esc(s.speedratio) + '</td>' +
+        '<td style="font-family:var(--font-mono);font-size:10.5pt;color:var(--text-dim)">' + esc(ports) + '</td>' +
+      '</tr>';
+    }).join('') + (truncated ? '<tr><td colspan="8" style="color:var(--text-dim);font-style:italic;text-align:center">(僅顯示前 500 筆,共 ' + rows.length + ' 筆 — 縮小搜尋範圍)</td></tr>' : '');
+  }
+})();
+</script>
+{% endblock %}
